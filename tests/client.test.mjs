@@ -16,7 +16,7 @@ const models = [
   { id: 'claude', name: 'Claude', group: 'api', api: 'anthropic-messages', enabled: true, contextWindow: 200000, maxTokens: 64000 },
 ];
 
-function loadClient(respond) {
+function loadClient(respond, browser = {}) {
   let plugin;
   let slot;
   const style = { dataset: {}, remove() { style.removed = true; } };
@@ -30,13 +30,13 @@ function loadClient(respond) {
   };
   runInNewContext(readFileSync(clientURL, 'utf8'), {
     setTimeout, clearTimeout,
-    window: { __ModuleLoader__: { load({ id, factory }) {
+    window: Object.assign(browser, { __ModuleLoader__: { load({ id, factory }) {
       assert.equal(id, 'dsh-pixel-codex-subscription');
       plugin = factory((name) => {
         assert.equal(name, 'react');
         return React;
       });
-    } } },
+    } } }),
     document: { createElement: (tag) => { assert.equal(tag, 'style'); return style; }, head: { append() {} } },
   }, { filename: 'lib/client.js' });
   assert.deepEqual(Array.from(plugin.inject), ['slots', 'connection']);
@@ -51,6 +51,43 @@ function loadClient(respond) {
   return { slot, calls, style, dispose() { for (const dispose of disposers) dispose(); } };
 }
 
+for (const walletFirst of [false, true]) {
+  test(`wallet without selector: ${walletFirst ? 'wallet' : 'settings'} loads first, teardown and remount`, () => {
+    const browser = Object.assign(new EventTarget(), { Event });
+    let wallet, settings, stop, store;
+    const subscriptions = new Set();
+    const watch = name => { subscriptions.add(name); return () => subscriptions.delete(name); };
+    browser.__ModuleLoader__ = { load: entry => { wallet = entry.factory(() => React); } };
+    runInNewContext(readFileSync(new URL('../wallet/client.js', import.meta.url), 'utf8'), {
+      window: browser, AbortController, AbortSignal, setTimeout, clearTimeout,
+    });
+    const start = () => wallet.apply({
+      effect(fn) { stop = fn(); },
+      remote: { $on: watch },
+      get: name => name === 'connection' ? { generation: { subscribe: () => watch('connection') } }
+        : { directoryFor: () => ({ store: {} }) },
+      slots: { inject: (_, fn) => fn(), register(opts) { store = opts.inject('demo').store; } },
+    });
+    if (walletFirst) start();
+    settings = loadClient(() => assert.fail('unexpected settings RPC'), browser);
+    if (!walletFirst) start();
+    assert.equal(browser.__pixelV1UI.getSnapshot().groupingReady, false);
+    assert.equal(browser.__pixelV1UI.getSnapshot().walletReady, true);
+    assert.equal(store.getSnapshot().active, true);
+    assert.equal(subscriptions.size, 4);
+    stop();
+    assert.equal(store.getSnapshot().active, false);
+    assert.equal(subscriptions.size, 0);
+    assert.equal(browser.__pixelV1UI.getSnapshot().walletReady, false);
+    start();
+    assert.equal(store.getSnapshot().active, true);
+    settings.dispose();
+    assert.equal(store.getSnapshot().active, false);
+    assert.equal(subscriptions.size, 0);
+    stop();
+  });
+}
+
 async function mount(t, respond) {
   const fixture = loadClient(respond);
   let page;
@@ -61,6 +98,56 @@ async function mount(t, respond) {
   });
   return { ...fixture, root: page.root, text: () => JSON.stringify(page.toJSON()) };
 }
+
+test('appearance: four combinations, no provider writes, reload, conflict and teardown', async () => {
+  const browser = Object.assign(new EventTarget(), { Event, __pixelV1Selector: true, __pixelV1Wallet: true });
+  const saved = new Map();
+  browser.localStorage = { getItem: k => saved.get(k), setItem: (k,v) => saved.set(k,v) };
+  const fixture = loadClient(() => status(), browser);
+  let page;
+  await act(async () => { page = create(React.createElement(fixture.slot.Component, fixture.slot.options.inject())); });
+  const switches = () => page.root.findAllByProps({ role: 'switch' });
+  const before = fixture.calls.length;
+  const store = browser.__pixelV1UI;
+  const stop = store.subscribe(() => { throw Error('one faulty subscriber'); });
+  for (const pair of [[true,true],[false,true],[false,false],[true,false]]) {
+    for (const [index, checked] of pair.entries()) {
+      act(() => switches()[index].props.onChange({ currentTarget: { checked } }));
+    }
+    assert.deepEqual(switches().map(s => s.props.checked), pair);
+    assert.deepEqual([store.getSnapshot().grouping,store.getSnapshot().wallet], pair);
+  }
+  stop();
+  assert.equal(fixture.calls.length, before);
+  assert.deepEqual([...saved], [['pixel.v1.grouping','1'],['pixel.v1.wallet','0']]);
+  delete browser.__pixelV1Selector;
+  act(() => { browser.dispatchEvent(new Event('pixel-v1-selector')); });
+  assert.deepEqual(switches().map(s => s.props.disabled), [true, false]);
+  assert.equal(store.getSnapshot().legacy, false);
+  act(() => switches()[1].props.onChange({ currentTarget: { checked: true } }));
+  assert.equal(store.getSnapshot().wallet, true);
+  act(() => switches()[1].props.onChange({ currentTarget: { checked: false } }));
+  delete browser.__pixelV1Wallet;
+  act(() => { browser.dispatchEvent(new Event('pixel-v1-wallet')); });
+  assert.ok(switches().every(s => s.props.disabled));
+  assert.match(JSON.stringify(page.toJSON()), /停用旧插件/);
+  browser.__pixelV1Selector = true;
+  act(() => { browser.dispatchEvent(new Event('pixel-v1-selector')); });
+  assert.deepEqual(switches().map(s => s.props.disabled), [false, true]);
+  act(() => page.unmount()); fixture.dispose();
+  assert.equal(browser.__pixelV1UI, undefined);
+  browser.__pixelV1Selector = true;
+  const next = loadClient(() => status(), browser);
+  assert.equal(browser.__pixelV1UI.getSnapshot().wallet, false);
+  next.dispose();
+});
+
+test('appearance: unavailable browser storage does not prevent settings activation', () => {
+  const browser = { __pixelV1Selector: true, get localStorage() { throw Error('disabled'); } };
+  const fixture = loadClient(() => status(), browser);
+  assert.equal(browser.__pixelV1UI.getSnapshot().volatile, true);
+  fixture.dispose();
+});
 
 const status = (configured = true, nextModels = models, nextGroups = groups) => ({
   ok: true, status: { configured, models: nextModels, groups: nextGroups },

@@ -1,3 +1,12 @@
+# rc.5 projects the full patched sibling list before evaluating disabled.
+# The old bundle owns both UI entries while it is present, in either order.
+# Never disable the official selector: enhancements may fail to load independently.
 - insert:
     - id: pixel-codex-subscription
       name: dsh-pixel-codex-subscription
+    - id: pixel-v1-model-selection
+      name: ./selector/host.js
+      disabled: !!js ctx[Symbol.for('cordis.entry')].parent.data.some(row => row.id === 'pixel-grouped-model-selection')
+    - id: pixel-v1-wallet
+      name: ./wallet/host.js
+      disabled: !!js ctx[Symbol.for('cordis.entry')].parent.data.some(row => row.id === 'pixel-wallet-badge')

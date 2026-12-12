@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const wrap = value => ({ ok: true, value });
+const route = 'pixel-codex-subscription';
+const status = (codex = true) => wrap({ ok: true, status: { configured: true, groups: {
+  codex: { provider: route, registered: true, canConfigure: codex },
+  api: { provider: 'pixel-api', registered: true, canConfigure: true },
+} } });
+const amount = (amount, currency = 'CNY') => wrap({ ok: true, balance: { scope: 'wallet', amount, currency } });
+const enabled = { wallet: true, grouping: false, legacy: false };
+function ui(initial = enabled) {
+  let state = initial;
+  const listeners = new Set();
+  return { listeners, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    getSnapshot: () => state, set(next) { state = next; for (const fn of listeners) fn(); } };
+}
+function fixture(balance, account = status(), bridge = ui()) {
+  let entry, render, registration, snapshot = { routable: true, current: { provider: route } }, now = 1;
+  const events = new Map(), calls = [], refs = [], cleanup = [];
+  let index, view, mounted = false;
+  const react = {
+    useEffect(fn) { if (index !== undefined && !mounted) cleanup.push(fn()); },
+    useSyncExternalStore: (_, read) => read(),
+    useState: () => [view, value => { view = value; }],
+    useRef: init => refs[index++] ??= { current: index === 3 ? init : { addEventListener() {}, removeEventListener() {}, style: {}, offsetWidth: 330, offsetHeight: 210,
+      showPopover() {}, hidePopover() {}, focus() {}, getBoundingClientRect: () => ({ left: 30, top: 300 }) } },
+    createElement: (...args) => args,
+  };
+  const connection = { generation: { subscribe: () => () => {}, getSnapshot: () => 1 }, rpc: {
+    call(channel, method, { action }, signal) {
+      assert.equal(channel, '/pixel-codex-subscription');
+      assert.equal(method, 'settings');
+      calls.push(action);
+      return action === 'status' ? account : balance(signal);
+    },
+  } };
+  const listeners = new Map();
+  let dispose;
+  const window = { __pixelV1UI: bridge, __ModuleLoader__: { load: x => { entry = x; } },
+    addEventListener(name, fn) { listeners.set(name, fn); },
+    removeEventListener(name, fn) { if (listeners.get(name) === fn) listeners.delete(name); } };
+  runInNewContext(readFileSync(new URL('../wallet/client.js', import.meta.url), 'utf8'), {
+    ResizeObserver: class { observe() {} disconnect() {} }, window,
+    setTimeout, clearTimeout, AbortController, AbortSignal, Date: { now: () => now },
+  });
+  assert.equal(entry.id, 'dsh-pixel-v1-wallet');
+  assert.equal(JSON.parse(readFileSync(new URL('../wallet/package.json', import.meta.url))).name, entry.id);
+  const plugin = entry.factory(() => react);
+  const directory = { subscribe() {}, getSnapshot: () => snapshot };
+  plugin.apply({
+    get: name => name === 'connection' ? connection : { directoryFor: () => ({ store: directory }) },
+    remote: { $on: (event, cb) => { events.set(event, cb); return () => events.delete(event); } },
+    effect: callback => { dispose = callback(); },
+    slots: { inject: (_, cb) => cb(), register: (opts, fn) => { registration = opts; render = fn; } },
+  });
+  const props = registration.inject('session');
+  function panel() {
+    const el = render(props);
+    if (!el) return null;
+    index = 0;
+    const tree = el[0](el[1]);
+    mounted = true;
+    index = undefined;
+    return tree;
+  }
+  return { ...props, calls, events, registration, panel, bridge, listeners, dispose,
+    ready(next) { window.__pixelV1UI = next; listeners.get('pixel-v1-ready')(); },
+    unmount() { cleanup.splice(0).forEach(fn => fn()); refs.length = 0; mounted = false; view = undefined; },
+    key: id => render(registration.inject(id))?.[1].key,
+    render: () => panel()?.[2] ?? null, advance: () => { now += 60_001; },
+    select: provider => { snapshot = { routable: true, current: { provider } }; } };
+}
+
+test('broken preferences fail closed and can be rebound without stale listeners', async () => {
+  const f = fixture(() => amount(22));
+  const broken = () => { throw Error('storage bridge failed'); };
+  let stale;
+  f.ready({ getSnapshot: () => enabled, subscribe(fn) { stale = fn; return broken; } });
+  assert.equal(f.bridge.listeners.size, 0);
+  for (const bad of [{ ...ui(), getSnapshot: broken }, { ...ui(), subscribe: broken }]) {
+    f.ready(bad);
+    stale();
+    await f.store.load(true);
+    assert.equal(f.store.getSnapshot().active, false);
+    assert.equal(f.events.size, 0);
+    assert.deepEqual(f.calls, []);
+  }
+  f.ready(ui());
+  assert.equal(f.store.getSnapshot().active, true);
+  f.ready({ getSnapshot: () => enabled, subscribe: () => broken });
+  f.dispose(); stale();
+  assert.equal(f.events.size, 0);
+  assert.equal(f.store.getSnapshot().active, false);
+});
+
+test('waits for ready, replaces subscriptions, and yields to legacy even with grouping off', async () => {
+  const f = fixture(() => amount(22), status(), null);
+  assert.equal(f.store.getSnapshot().active, false);
+  assert.equal(f.registration.id, 'pixel-v1-wallet');
+  await f.store.load(true);
+  assert.equal(f.render(), null);
+  assert.equal(f.events.size, 0);
+  const first = ui({ ...enabled, wallet: false });
+  f.ready(first);
+  await f.store.load();
+  assert.deepEqual(f.calls, []);
+  first.set(enabled);
+  await f.store.load();
+  assert.match(f.render()[2], /22\.00/);
+  first.set({ ...enabled, grouping: true });
+  await f.store.load();
+  assert.equal(f.calls.length, 2);
+  const second = ui({ ...enabled, legacy: true });
+  f.ready(second);
+  f.ready(second);
+  assert.equal(first.listeners.size, 0);
+  assert.equal(second.listeners.size, 1);
+  assert.equal(f.render(), null);
+  assert.equal(f.events.size, 0);
+  await f.store.load(true);
+  assert.equal(f.calls.length, 2);
+  second.set(enabled);
+  assert.equal(f.render(), null);
+  await f.store.load();
+  assert.equal(f.calls.length, 4);
+  f.dispose();
+  assert.equal(second.listeners.size + f.events.size + f.listeners.size, 0);
+});
+
+test('rapid disable/enable renews the visibility cycle even before the first balance returns', async () => {
+  const f = fixture(() => amount(1));
+  const cycle = f.store.getSnapshot().cycle;
+  f.bridge.set({ ...enabled, wallet: false });
+  f.bridge.set(enabled);
+  const next = f.store.getSnapshot().cycle;
+  assert.equal(cycle.aborted, true);
+  assert.notEqual(cycle, next);
+  await f.store.load();
+  assert.equal(f.store.getSnapshot().cycle, next);
+  assert.match(f.render()[2], /1\.00/);
+  f.dispose();
+});
+
+test('disabled or unloaded wallet aborts pending balance, ignores replies and rejects stale loads', async () => {
+  for (const unload of [false, true]) {
+    let release, signal;
+    const f = fixture(s => new Promise(resolve => { signal = s; release = resolve; }));
+    const p = f.store.load(); await tick();
+    if (unload) f.dispose(); else f.bridge.set({ ...enabled, wallet: false });
+    assert.equal(signal.aborted, true);
+    release(amount(33)); await p; await f.store.load(true);
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.store.getSnapshot().text, undefined);
+    assert.equal(f.render(), null);
+  }
+});
+
+test('legacy takeover or disposal cancels bill, clears listeners and never reuses late data', async () => {
+  for (const unload of [false, true]) {
+    let release;
+    const f = await opened(() => new Promise(resolve => { release = resolve; }));
+    const key = f.key('session');
+    if (unload) f.dispose(); else f.bridge.set({ ...enabled, legacy: true });
+    assert.equal(f.request.signal.aborted, true);
+    assert.equal(f.listeners.has('resize'), false);
+    assert.equal(f.events.size, 0);
+    assert.equal(f.render(), null);
+    f.unmount();
+    release(wallet({ state: 'ok', latest: { room: 'room-889' } })); await tick();
+    if (!unload) {
+      f.bridge.set(enabled); await f.store.load();
+      assert.notEqual(f.key('session'), key);
+      assert.doesNotMatch(JSON.stringify(f.panel()), /room-889|local-model/);
+    }
+  }
+});
+
+test('Kimi-style slot shows a real zero; native and non-Pixel models hide it', async () => {
+  const f = fixture(() => amount(0));
+  assert.equal(f.registration.name, 'conversation.input.right');
+  assert.equal(f.registration.order, 16);
+  assert.equal(f.render(), null);
+  await f.store.load();
+  assert.match(f.render()[2], /^余额 [¥￥]0\.00$/);
+  f.select('pixel-api');
+  assert.match(f.render()[2], /0\.00/);
+  for (const route of ['pixel-codex', 'openai-codex']) { f.select(route); assert.equal(f.render(), null); }
+});
+
+test('denied ownership never yields an amount and failures are not zero', async () => {
+  const denied = fixture(() => assert.fail('unauthorized balance request'), wrap({ ok: false, code: 'ACCESS_DENIED' }));
+  await denied.store.load();
+  assert.deepEqual(denied.calls, ['status']);
+  assert.equal(denied.render(), null);
+  const foreign = fixture(() => amount(42), status(false));
+  await foreign.store.load();
+  assert.equal(foreign.render(), null);
+  const fail = fixture(() => { throw Error('internal detail'); });
+  await fail.store.load();
+  assert.equal(fail.render()[2], '余额不可用');
+});
+
+test('concurrent requests coalesce and expired cache refreshes on demand', async () => {
+  const f = fixture(() => amount(12.34, 'USD'));
+  const load = f.store.load();
+  assert.equal(f.store.load(), load);
+  await load;
+  await f.store.load();
+  assert.deepEqual(f.calls, ['status', 'balance']);
+  assert.match(f.render()[2], /US\$12\.34|\$12\.34/);
+  f.advance();
+  await f.store.load();
+  assert.deepEqual(f.calls, ['status', 'balance', 'status', 'balance']);
+});
+
+test('a credential event clears state and discards a late response', async () => {
+  let release, aborted;
+  const f = fixture(signal => new Promise(resolve => {
+    release = resolve;
+    signal.addEventListener('abort', () => { aborted = true; });
+  }));
+  const first = f.store.load();
+  await new Promise(resolve => setImmediate(resolve));
+  f.events.get('credentials/record-updated')();
+  assert.equal(aborted, true);
+  release(amount(33));
+  await first;
+  assert.equal(f.render(), null);
+});
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+test('fresh reopen skips requests; expired refresh keeps data on failure, clears on denial', async () => {
+  let n=0;
+  const f=await opened(()=>{
+    if (++n===2) throw Error();
+    return wallet(n===1?{state:'ok',latest:{room:'room-18'}}:{state:'denied'});
+  });
+  const reopen=()=>{ f.panel()[3][2][4][1].onClick(); f.render()[1].onClick(); };
+  reopen();
+  assert.equal(n,1);
+  assert.match(JSON.stringify(f.panel()),/账单更新于/);
+  f.advance(); reopen();
+  assert.match(JSON.stringify(f.panel()),/room-18/);
+  await tick();
+  assert.match(JSON.stringify(f.panel()),/更新失败.*room-18/);
+  f.panel()[3][2][3][1].onClick(); await tick();
+  assert.doesNotMatch(JSON.stringify(f.panel()),/room-18|账单更新于/);
+  assert.equal(n,3);
+});
+
+async function opened(reply) {
+  const f = fixture(() => amount(9.35));
+  await f.store.load();
+  const call = f.connection.rpc.call;
+  f.connection.rpc.call = (channel, method, body, signal) => {
+    if (body.action === 'walletLocal') return wallet({state:'local', latest:{model:'local-model', input:20, cached:10}});
+    if (body.action !== 'wallet') return call(channel, method, body, signal);
+    f.request = { channel, method, ...body, signal };
+    return reply(signal);
+  };
+  f.render()[1].onClick();
+  assert.match(JSON.stringify(f.panel()), /账单更新中/);
+  await tick();
+  return f;
+}
+const wallet = data => wrap({ ok: true, wallet: data });
+test('wallet opens only on click, displays yuan, cache ratio and fixed external destinations', async () => {
+  const f = await opened(() => wallet({ state: 'ok', latest: { model: 'astra', room: 'room-89', effort: 'high',
+    input: 200, cached: 125, output: 50, fee: 0.000002 }, session: 2.34, matched: 3, total: 5, today: 0, month: 7.89 }));
+  const { signal, ...request } = f.request;
+  assert.deepEqual(request, { channel: '/pixel-codex-subscription', method: 'settings', action: 'wallet', sessionId: 'session' });
+  assert.deepEqual(f.calls, ['status', 'balance']);
+  const text = JSON.stringify(f.panel());
+  for (const expected of ['room-89', 'astra · high', '62.5%', '200 / 125 / 50', '0.000002', '2.34', '3/5 笔', '0.00', '7.89', '北京时间']) assert.ok(text.includes(expected), expected);
+  assert.deepEqual([...text.matchAll(/"href":"([^"]+)"/g)].map(m => m[1]), ['https://api.ai-pixel.online/wallet', 'https://api.ai-pixel.online/usage-logs/common', 'https://api.ai-pixel.online/security']);
+  assert.equal(text.match(/noopener noreferrer/g).length, 3);
+  f.panel()[3][2][3][1].onClick();
+  await tick();
+  assert.equal(signal.aborted, true);
+  assert.equal(f.calls.length, 4);
+});
+
+test('unknown cache and missing or denied logs are never presented as zero', async () => {
+  for (const [state, expected] of [['needs_token', '配置'], ['denied', '被拒绝'], ['unavailable', '暂不可用']]) {
+    const f = await opened(() => wallet({ state, latest: { input: 0, cached: 0 }, total: 2, matched: 0, session: 0 }));
+    const text = JSON.stringify(f.panel());
+    assert.ok(text.includes(expected));
+    assert.doesNotMatch(text, /0\.0%|[¥￥]0\.00/);
+  }
+  const f = await opened(() => Promise.reject(Error('unsafe secret')));
+  assert.doesNotMatch(JSON.stringify(f.panel()), /unsafe secret/);
+  assert.match(JSON.stringify(f.panel()), /暂不可用/);
+});
+
+test('local first, close keeps work for reopening, unmount cancels; identity resets the panel', async () => {
+  for (const action of ['close', 'unmount']) {
+    let release;
+    const f = await opened(() => new Promise(resolve => { release = resolve; }));
+    const key = f.key('session');
+    assert.notEqual(key, f.key('other'));
+    f.select('pixel-api');
+    assert.notEqual(key, f.key('session'));
+    f.select(route);
+    if (action === 'close') f.panel()[3][2][4][1].onClick();
+    else f.unmount();
+    assert.equal(f.request.signal.aborted, action === 'unmount');
+    if (action === 'close') {
+      const original = f.request;
+      f.render()[1].onClick();
+      assert.equal(original, f.request);
+      assert.match(JSON.stringify(f.panel()), /local-model/);
+      f.panel()[3][2][4][1].onClick();
+    }
+    release(wallet({ state: 'ok', latest: { room: 'room-987' } }));
+    await tick();
+    assert.doesNotMatch(JSON.stringify(f.panel()), /room-987/);
+    f.events.get('credentials/record-updated')();
+    await f.store.load();
+    assert.notEqual(key, f.key('session'));
+    f.connection.generation.getSnapshot = () => 0;
+    assert.equal(f.render(), null);
+  }
+});
