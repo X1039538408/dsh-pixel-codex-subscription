@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "title": {
+    "zh": "Pixel 插件套件",
+    "en": "Pixel for DSH"
+  },
+  "plugins": [
+    {
+      "name": "dsh-pixel-codex-subscription",
+      "title": {
+        "zh": "Pixel · 三协议适配器",
+        "en": "Pixel adapter"
+      },
+      "description": {
+        "zh": "接入 Responses、Chat Completions 和 Messages，提供模型管理、连接诊断与账单查询。",
+        "en": "Pixel Responses, Chat Completions and Anthropic Messages for DeepSeek Harness"
+      },
+      "author": "X1039538408",
+      "homepage": "https://github.com/X1039538408/dsh-pixel-codex-subscription",
+      "repository": {
+        "url": "https://github.com/X1039538408/dsh-pixel-codex-subscription"
+      },
+      "versions": [
+        {
+          "version": "0.8.1",
+          "publishTimestamp": 1797104770,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/X1039538408/dsh-pixel-codex-subscription.git",
+            "commit": "bc73923e2bb778849a65ca9630e14cc914e7921a"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-pixel-model-grouping",
+      "title": {
+        "zh": "Pixel · 模型分组与钱包",
+        "en": "Pixel grouping and wallet"
+      },
+      "description": {
+        "zh": "合并显示 Pixel 模型，点击余额查看房间、缓存命中率与费用。请先安装 Pixel 三协议适配器。",
+        "en": "Group Pixel routes in the DSH model menus without changing routing"
+      },
+      "author": "X1039538408",
+      "homepage": "https://github.com/X1039538408/dsh-pixel-model-grouping",
+      "repository": {
+        "url": "https://github.com/X1039538408/dsh-pixel-model-grouping"
+      },
+      "versions": [
+        {
+          "version": "0.3.1",
+          "publishTimestamp": 1797104770,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/X1039538408/dsh-pixel-model-grouping.git",
+            "commit": "deb9c599b90462302e80059a46787602b53e9fc9"
+          }
+        }
+      ]
+    }
+  ]
+}
