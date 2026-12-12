@@ -1,10 +1,10 @@
-# Pixel · DSH 三协议适配器
+# <img src="./icon.svg" width="44" height="44" alt="" align="absmiddle"> Pixel · DSH 三协议适配器
 
 适用 **DeepSeek Harness 0.2.2-rc.5**。提供 Responses、Chat Completions 和 Messages 三种协议、模型管理、连接诊断及账单匹配。新增本地用量快照，打开钱包无需等待远端账单。
 
 ## 安装 Pixel 套件
 
-1. 下载 [主插件 0.8.1](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v0.8.1) 和 [分组与钱包 0.3.1](https://github.com/X1039538408/dsh-pixel-model-grouping/releases/tag/v0.3.1) 的 `.tgz` 附件。在运行 DSH 的机器上，进入「设置 → 插件 → 添加插件」，先装主插件，再装分组与钱包，按提示刷新。主插件需要联网下载依赖。ZIP 是插件文件备份，不是 GitHub 自动生成的源码包。
+1. 下载 [主插件 0.8.2](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v0.8.2) 和 [分组与钱包 0.3.2](https://github.com/X1039538408/dsh-pixel-model-grouping/releases/tag/v0.3.2) 的 `.tgz` 附件。在运行 DSH 的机器上，进入「设置 → 插件 → 添加插件」，先装主插件，再装分组与钱包，按提示刷新。主插件需要联网下载依赖。ZIP 是插件文件备份，不是 GitHub 自动生成的源码包。
 2. 在「设置 → Pixel 配置」保存 Pixel API Key。如要查询房间和账单，另配置同一账号的只读日志令牌（`usage:read`）。不要把凭据提交到仓库或 Issue。
 3. 选用 `pixel-codex-subscription` 或 `pixel-api`，点击余额。原生 `pixel-codex` 不显示此钱包。分组插件替换默认选择器，禁用它并刷新可恢复默认选择器。没有准确匹配的账单时不估算费用。
 
@@ -24,7 +24,7 @@ https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/
 
 ## 安装与配置
 
-1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-0.8.1.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
+1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-0.8.2.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
 2. 在「设置 → Pixel 配置」查看 Key 状态。插件优先从 DSH 凭据服务读取 `PIXEL_CODEX_SUBSCRIPTION_API_KEY`，未配置再读现有 Pixel 路由使用的 `PIXEL_API_KEY`。保存新 Key 只写入插件独立槽，不会覆盖旧路由的 Key。
 3. 在「模型管理」点「获取最新模型」，筛选「待添加」。只读获取当前 Key 的目录，不会发起模型生成，也不会自动启用。明确仅支持其他协议的模型、Gemini 和 Antigravity 不提供添加。单击「添加」确认协议、上下文与输出上限，缺失时按服务商文档补充；仅确认支持时才勾选图片或推理。批量添加跳过资料不完整的候选。目录可见不保证模型支持工具或实际生成。已开启推理的自定义 GPT-6 系列 Responses 模型（Astra、Sol、Luna、Terra）保留原档位并提供 xhigh、max，不必重加。扩展档位来自同族参考，不保证上游支持；如遇拒绝，请手动选回 high。
 4. 可按名称、ID、协议和状态筛选，选择多项后批量隐藏或恢复。隐藏不删除定义，原生 Pixel 条目不受影响。新增模型可编辑名称、长度与能力，ID 和协议固定。模型选择与定义保存到当前 DSH 配置，目录仅临时保存；切换 Key、刷新其他窗口或超过一小时后添加前需重新获取。查询钱包余额需要令牌允许查询用户额度；无权限或无数据不会显示为 0。
@@ -61,7 +61,7 @@ Codex 使用每会话独立的稳定缓存键，不共享消息历史。两种 A
 
 如要在 DSH 内查询命中房间，请在 [Pixel 安全与访问](https://api.ai-pixel.online/security) 创建 **仅含「用量：读」** 的 `nap_` 访问令牌，在「配置使用日志只读令牌」保存。插件不会使用浏览器登录态或环境变量中的访问令牌，也不会使用模型 Key 替代它。点击「读取最近请求」再点「查询命中房间」。只在官方消费记录与请求 ID 完全一致、且给出明确的 `room-*` 时确认；日志未同步、拒绝或分组无法确认时不猜测。日志令牌只用于官方主站的只读日志接口，可随时移除。没有令牌也不影响诊断和官网入口。
 
-## 快捷钱包（0.8.1）
+## 快捷钱包（0.8.2）
 
 搭配 Pixel 模型分组插件 0.3.0，点击输入栏的余额即可查看最近一次已结束的请求，或前往[官方充值页](https://api.ai-pixel.online/wallet)。只打开网页，不自动付款。无日志令牌也能查看本地可用的 Token 数据。缓存命中率是读取缓存量除以含缓存输入量；未知不等于零。
 

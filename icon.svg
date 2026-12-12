@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Pixel Core">
+  <defs>
+    <linearGradient id="plate" x2=".85" y2="1">
+      <stop stop-color="#302060"/><stop offset="1" stop-color="#101635"/>
+    </linearGradient>
+    <linearGradient id="prism" x1=".16" y1="0" x2=".64" y2=".95">
+      <stop stop-color="#66F6FF"/><stop offset=".52" stop-color="#69AEFF"/><stop offset="1" stop-color="#AD91FF"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#8CDFFF" stop-opacity=".32"/><stop offset="1" stop-color="#8CDFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#plate)"/>
+  <rect x=".6" y=".6" width="62.8" height="62.8" rx="13.4" fill="none" stroke="#BCEDFF" stroke-opacity=".24" stroke-width="1.2"/>
+  <circle cx="49" cy="14" r="19" fill="url(#halo)"/>
+  <path fill="url(#prism)" fill-rule="evenodd" d="M12 12H36V16H40V20H44V32H40V36H36V40H24V52H12ZM24 20V32H32V28H36V24H32V20Z"/>
+  <path fill="#D4FFFF" opacity=".45" d="M12 12H24V16H16V24H12Z"/>
+  <path fill="#8558FF" opacity=".5" d="M12 44H20V52H12Z"/>
+  <path fill="#C2E5FF" opacity=".5" d="M36 16H40V20H36Z"/>
+  <path transform="translate(6 -1) scale(.9)" fill="#F1FFFF" d="M50 5C52 12 53 13 60 15C53 17 52 18 50 25C48 18 47 17 40 15C47 13 48 12 50 5Z"/>
+  <path fill="#87D8FF" d="M44 44H48V48H44Z"/>
+  <path fill="#A998FF" d="M36 48H40V52H36Z"/>
+</svg>
