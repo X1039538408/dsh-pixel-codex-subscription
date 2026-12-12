@@ -1,0 +1,56 @@
+name: Publish Pixel release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref_type == 'tag' && github.repository_owner == 'X1039538408'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          if [ -f package-lock.json ]; then
+            npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --ignore-scripts --no-audit --no-fund
+          else
+            node --check selector/client.js
+            node --check wallet/client.js
+            test -s selector/LICENSE
+          fi
+          npm test
+          mkdir dist
+          asset=$(npm pack --silent --ignore-scripts --pack-destination dist)
+          mkdir bundle
+          tar xzf "dist/$asset" -C bundle --strip-components=1
+          (cd bundle && zip -qr "../dist/${asset%.tgz}.zip" .)
+          (cd dist && sha256sum *.zip *.tgz > SHA256SUMS.txt && sha256sum *.tgz > "$asset.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixel
+          path: dist/*
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pixel
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          printf '适用 DSH 0.2.2-rc.5。先装 [主插件](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/latest)，再装 [分组与钱包](https://github.com/X1039538408/dsh-pixel-model-grouping/releases/latest)。本地安装选 TGZ，主插件需联网下载依赖。\n\n' > notes.md
+          printf '固定版本：`github:%s#%s`\n\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          printf '双插件索引：`https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/market.json`\n\n[中文更新日志](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "${GITHUB_REPOSITORY#*/} $GITHUB_REF_NAME" --notes-file notes.md *.zip *.tgz *.sha256 SHA256SUMS.txt

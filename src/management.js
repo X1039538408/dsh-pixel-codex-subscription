@@ -1,0 +1,116 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { CATALOG, MODEL_FIELD, DEFAULT_MODELS } from './catalog.js';
+import { discover, toCatalog, validateCustom } from './dynamic.js';
+import { ReadError } from './read-only.js';
+import { enrich } from './enrich.js';
+
+function savedLimits(config,id) {
+  const row=config.modelLimits?.find(item=>item.id===id);
+  return row && { ...(row.contextWindow && {contextWindow:row.contextWindow}), ...(row.maxTokens && {maxTokens:row.maxTokens}) };
+}
+
+const hash = value => createHash('sha256').update(value).digest('hex');
+const invalid = () => { throw new ReadError('INVALID_MODEL', '模型或参数不合法。'); };
+const stale = () => { throw new ReadError('STALE_DIRECTORY', '请重新获取最新模型。'); };
+export function modelStatus(config) {
+  const hidden = new Set(config.hiddenModels);
+  const models = [...CATALOG, ...config.customModels.map(toCatalog)].map((row, index) => {
+    const {id,name,api,group,contextWindow,maxTokens,reasoning} = row;
+    const custom = index >= CATALOG.length;
+    const enabled = !hidden.has(id) && (custom || config[MODEL_FIELD[group]].includes(id));
+    const limits=custom && savedLimits(config,id);
+    return {id,name,api,group,contextWindow,maxTokens,reasoning,vision:row.input.includes('image'),custom,enabled,...(limits && {limits})};
+  });
+  return {models, revision:hash(JSON.stringify(models))};
+}
+
+export function createManagement({keys, reads, config, local}) {
+  let directory, generation = 0;
+  return {
+    reset() { generation++; directory = undefined; },
+    async refresh(signal) {
+      const start = ++generation;
+      const key = await keys.read();
+      if (!key) throw new ReadError('MISSING_CREDENTIAL','请先配置 Pixel Key。');
+      let body;
+      try { body=await reads.directory(key, signal); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (key !== await keys.read() || generation !== start) stale();
+        if (error.code === 'NETWORK' && directory?.identity===hash(key) && Date.now()-directory.at<3600000) {
+          const {snapshot,at,rows}=directory;
+          return {snapshot,at,candidates:[...rows.values()],offline:true};
+        }
+        if (error.code === 'AUTH') directory=undefined;
+        throw error;
+      }
+      if (key !== await keys.read() || generation !== start) stale();
+      let candidates;
+      try { candidates = discover(body).filter(row => !row.id.includes(key) && !row.name.includes(key)); }
+      catch { throw new ReadError('UPSTREAM','模型目录格式不正确。'); }
+      await enrich(candidates, reads, key, signal, local, body.data);
+      if (key !== await keys.read() || generation !== start) stale();
+      const snapshot = randomUUID(), at = Date.now();
+      directory = {snapshot, at, identity:hash(key), rows:new Map(candidates.map(row => [row.id,row]))};
+      return {snapshot,at,candidates};
+    },
+    async patch(command) {
+      const {op,revision} = command;
+      const key = (op==='add' || op==='edit') && await keys.read();
+      const current = key && directory && directory.identity===hash(key) && Date.now()-directory.at<=3600000 ? directory : null;
+      if (op === 'add' && (!current || current.snapshot !== command.snapshot)) stale();
+      const cfg = config();
+      const state = modelStatus(cfg);
+      if (revision !== state.revision) throw new ReadError('STALE_CONFIG','模型配置已变化，请重新读取。');
+      const known = new Map(state.models.map(row => [row.id,row]));
+      const batch = ['add','edit'].includes(op) ? command.models : command.ids;
+      if (!Array.isArray(batch) || !batch.length || batch.length > 518) invalid();
+      const changed = new Set();
+      const hidden = new Set(cfg.hiddenModels);
+      const custom = new Map(cfg.customModels.map(row => [row.id,row]));
+      const patch = {};
+      for (const item of batch) {
+        const id = typeof item === 'string' ? item : item?.id;
+        if (typeof id !== 'string' || changed.has(id)) invalid();
+        changed.add(id);
+        const old = known.get(id);
+        if (op === 'hide' || op === 'show') {
+          if (!old || item !== id) invalid();
+          if (op === 'hide') hidden.add(id);
+          else {
+            hidden.delete(id);
+            const field = MODEL_FIELD[old.group];
+            if (!old.custom && !cfg[field].includes(id)) {
+              const restored = new Set([...(patch[field] ?? cfg[field]),id]);
+              patch[field] = DEFAULT_MODELS[field].filter(value => restored.has(value));
+            }
+          }
+          patch.hiddenModels = [...hidden];
+        } else if (op === 'add' || op === 'edit') {
+          let row;
+          try { row = validateCustom(item); } catch { invalid(); }
+          if (op === 'edit') {
+            if (!old?.custom || old.api !== row.api) invalid();
+          } else {
+            const offered = directory.rows.get(id);
+            if (old || !offered || (offered.apis.length && !offered.apis.includes(row.api))) invalid();
+          }
+          const latest=current?.rows.get(id)?.recommendation;
+          if ((row.vision && latest?.noVision) || (row.reasoning && latest?.noReasoning)) invalid();
+          const limits={...old?.limits,...latest?.limits};
+          if (row.contextWindow>limits.contextWindow || row.maxTokens>limits.maxTokens) {
+            throw new ReadError('LIMIT_EXCEEDED','参数超过已知上限，请更新推荐配置。');
+          }
+          if (limits.contextWindow || limits.maxTokens) {
+            const others=(patch.modelLimits ?? cfg.modelLimits).filter(value=>value.id!==id);
+            patch.modelLimits=[...others,{id,contextWindow:limits.contextWindow??0,maxTokens:limits.maxTokens??0}];
+          }
+          custom.set(id,row);
+        } else invalid();
+      }
+      if (custom.size > 512) invalid();
+      if (op === 'add' || op === 'edit') patch.customModels = [...custom.values()];
+      return patch;
+    },
+  };
+}
