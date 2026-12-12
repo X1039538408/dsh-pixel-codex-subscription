@@ -1,19 +1,19 @@
 {
   "format": 1,
   "title": {
-    "zh": "Pixel 插件套件",
+    "zh": "Pixel for DSH",
     "en": "Pixel for DSH"
   },
   "plugins": [
     {
       "name": "dsh-pixel-codex-subscription",
       "title": {
-        "zh": "Pixel · 三协议适配器",
-        "en": "Pixel adapter"
+        "zh": "Pixel · 模型服务、分组与钱包",
+        "en": "Pixel for DSH"
       },
       "description": {
-        "zh": "接入 Responses、Chat Completions 和 Messages，提供模型管理、连接诊断与账单查询。",
-        "en": "Pixel Responses, Chat Completions and Anthropic Messages for DeepSeek Harness"
+        "zh": "三协议模型、分组、充值与用量。双包用户请先停用旧分组与钱包并刷新，再更新主包。",
+        "en": "Three protocols, model grouping and wallet. Disable the legacy grouping bundle and refresh before upgrading."
       },
       "author": "X1039538408",
       "homepage": "https://github.com/X1039538408/dsh-pixel-codex-subscription",
@@ -21,6 +21,15 @@
         "url": "https://github.com/X1039538408/dsh-pixel-codex-subscription"
       },
       "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1797110159,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/X1039538408/dsh-pixel-codex-subscription.git",
+            "commit": "197f59e77325d1d445594c75748be73db4f06fdb"
+          }
+        },
         {
           "version": "0.8.2",
           "publishTimestamp": 1797105629,
@@ -40,44 +49,7 @@
           }
         }
       ],
-      "icon": "https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/5ae25cc10c3b9b536737f938d9891fe97ef893c6/icon.svg"
-    },
-    {
-      "name": "dsh-pixel-model-grouping",
-      "title": {
-        "zh": "Pixel · 模型分组与钱包",
-        "en": "Pixel grouping and wallet"
-      },
-      "description": {
-        "zh": "合并显示 Pixel 模型，点击余额查看房间、缓存命中率与费用。请先安装 Pixel 三协议适配器。",
-        "en": "Group Pixel routes in the DSH model menus without changing routing"
-      },
-      "author": "X1039538408",
-      "homepage": "https://github.com/X1039538408/dsh-pixel-model-grouping",
-      "repository": {
-        "url": "https://github.com/X1039538408/dsh-pixel-model-grouping"
-      },
-      "versions": [
-        {
-          "version": "0.3.2",
-          "publishTimestamp": 1797105629,
-          "source": {
-            "type": "git",
-            "url": "https://github.com/X1039538408/dsh-pixel-model-grouping.git",
-            "commit": "d0f9abd2ae45b3d2f469c33c7888b3d0f1eb73d2"
-          }
-        },
-        {
-          "version": "0.3.1",
-          "publishTimestamp": 1797104770,
-          "source": {
-            "type": "git",
-            "url": "https://github.com/X1039538408/dsh-pixel-model-grouping.git",
-            "commit": "deb9c599b90462302e80059a46787602b53e9fc9"
-          }
-        }
-      ],
-      "icon": "https://raw.githubusercontent.com/X1039538408/dsh-pixel-model-grouping/d0f9abd2ae45b3d2f469c33c7888b3d0f1eb73d2/icon.svg"
+      "icon": "https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/197f59e77325d1d445594c75748be73db4f06fdb/icon.svg"
     }
   ]
 }
