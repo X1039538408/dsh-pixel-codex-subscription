@@ -32,11 +32,12 @@ const cwd = mkdtempSync(join(tmpdir(), 'dsh-pixel-selector-'));
 const npm = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
 const run = (cmd, args) => execFileSync(cmd, args, { cwd, timeout: 60_000, encoding: 'utf8' });
 const selector = '@deepseek-ai/dsh-client-ui-model-selection@0.2.2-rc.5';
-try {
-  const [pkg] = JSON.parse(run(process.execPath, [npm, 'pack', selector, '--ignore-scripts', '--json']));
+const modernSelector = '@deepseek-ai/dsh-client-ui-model-selection@0.3.0-rc.1';
+function renderer(spec, sha, modern) {
+  const [pkg] = JSON.parse(run(process.execPath, [npm, 'pack', spec, '--ignore-scripts', '--json']));
   const archive = join(cwd, pkg.filename);
   const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
-  if (digest !== 'a8c818554c837762eef9e39bca1195c106b3e6a89814d3a25b9b62491d1d07dd') {
+  if (digest !== sha) {
     throw new Error('Unrecognized upstream model selector');
   }
   run('tar', ['-xf', archive, 'package/lib/client.js', 'package/LICENSE']);
@@ -53,21 +54,40 @@ try {
     if (i < 0 || j < 0) throw new Error(`Missing block: ${start}`);
     once(source.slice(i, j), replacement);
   };
-  // Only the enhanced renderer is derived from upstream. Its real owner keeps
-  // the stylesheet, model directory, original component and /model command.
-  once('id: `@deepseek-ai/dsh-client-ui-model-selection`', 'id: `dsh-pixel-v1-selector`');
-  block('    let _deepseek_ai_cordis =', '    let react_jsx_runtime =', '');
-  block('    const SIMPLE_ESCAPES =', '    function r(e) {', '');
-  block('    const tagId =', '    var ModelSelect_module_css_default =', '');
+  const raw = join(cwd, modern ? 'modern.js' : 'legacy.js');
+  copyFileSync(join(cwd, 'package/lib/client.js'), raw);
+  const text = readFileSync(raw, 'utf8');
+  const signatures = upstream(text);
+  // Keep version-specific require calls lazy: the primitives module changed its id.
+  if (modern) {
+    let css;
+    runInNewContext(text, { window: { __ModuleLoader__: { load: spec => {
+      css = spec.meta().stylesheets['src/client/ModelSelect.module.css'].text();
+    } } } });
+    if (!css?.includes('._7KE1Ra_menu{')) throw Error('Missing modern menu styles');
+    block('    let _deepseek_ai_dsh_client_store =', '    function r(e) {',
+      `    const css = ${JSON.stringify(css)};\n`);
+  } else {
+    block('    let _deepseek_ai_cordis =', '    let react_jsx_runtime =', '');
+    block('    const SIMPLE_ESCAPES =', '    function r(e) {', '');
+    block('    const tagId =', '    var ModelSelect_module_css_default =', '');
+  }
   source = source.replaceAll('_7KE1Ra_', '_pixelV1Selector_');
-  // Keep the original route groups for selection and state; project only the displayed lists.
-  once('    function orderModelProviders(groups) {', `    ${groupChoices.toString()}\n    function orderModelProviders(groups) {`);
-  block('      const filteredGroups =', '      const currentVisibleIndex =', `      const displayGroups = (0, react.useMemo)(() => groupChoices(
+  // Only project display rows. Search still uses the host version's own index.
+  const search = modern ? `      const groupIndexes = (0, react.useMemo)(() => displayGroups.map(group => ({
+        group, index: new TextSearchIndex(group.rows, row => ({
+          fuzzy: [row.name, row.model.id], substring: [row.model.description],
+        })),
+      })), [displayGroups]);
+      const filteredGroups = (0, react.useMemo)(() => groupIndexes.map(({ group, index }) => ({
+        ...group, rows: index.search(showSearch ? query : ''),
+      })).filter(group => group.rows.length > 0), [groupIndexes, query, showSearch]);` : `      const filteredGroups = (0, react.useMemo)(() => displayGroups.map(group => ({
+        ...group, rows: (0, _deepseek_ai_dsh_client_ui_primitives.rankByName)(group.rows, showSearch ? query.trim() : ''),
+      })).filter(group => group.rows.length > 0), [displayGroups, showSearch, query]);`;
+  block(modern ? '      const groupIndexes =' : '      const filteredGroups =', '      const currentVisibleIndex =', `      const displayGroups = (0, react.useMemo)(() => groupChoices(
         groups, group => group.provider.name, source => t('pixel.source.' + source),
       ), [groups, t]);
-      const filteredGroups = (0, react.useMemo)(() => displayGroups.map(group => ({
-        ...group, rows: (0, _deepseek_ai_dsh_client_ui_primitives.rankByName)(group.rows, showSearch ? query.trim() : ''),
-      })).filter(group => group.rows.length > 0), [displayGroups, showSearch, query]);
+${search}
       const visibleModels = (0, react.useMemo)(() => filteredGroups.flatMap(group =>
         group.rows.map(({ provider, model }) => ({ provider: provider.id, model: model.id })),
       ), [filteredGroups]);
@@ -104,17 +124,45 @@ try {
   once(oldRender, newRender);
   once('    function ModelSelect(', '    function GroupedModelSelect(');
   block('    const zh = {', '    function rowId(', '');
+  const start = source.indexOf('    let _deepseek_ai_dsh_client_ui_primitives');
+  const end = source.indexOf('    function optionsOf(');
+  if (start < 0 || end <= start) throw Error('Missing renderer boundaries');
+  return { raw, signatures, body: source.slice(start, end), license: readFileSync(join(cwd, 'package/LICENSE'), 'utf8') };
+}
+try {
+  const legacy = renderer(selector, 'a8c818554c837762eef9e39bca1195c106b3e6a89814d3a25b9b62491d1d07dd', false);
+  const modern = renderer(modernSelector, 'e153c59c323f08996d41cafdb3b75b5a71ebb137951a622fc3173993199ab0be', true);
+  if (legacy.license !== modern.license) throw Error('Review upstream licenses');
   const bridge = readFileSync(new URL('../selector/bridge.js', import.meta.url), 'utf8');
-  const signatures = upstream(readFileSync(join(cwd, 'package/lib/client.js'), 'utf8'));
-  block('    function optionsOf(', '    exports.apply = apply;', `    const signatures = ${JSON.stringify(signatures)};\n    ${fingerprint.toString()}\n${bridge}\n`);
-  once('//# sourceMappingURL=client.js.map', '');
-  source = source.trimEnd() + '\n';
+  const source = `/* Derived from ${selector} and ${modernSelector}; see LICENSE. */
+window.__ModuleLoader__.load({
+  id: \`dsh-pixel-v1-selector\`,
+  factory: (require) => {
+    const react = require('react');
+    const react_jsx_runtime = require('react/jsx-runtime');
+    ${groupChoices.toString()}
+    function legacyRenderer() {
+${legacy.body}      return { GroupedModelSelect, css };
+    }
+    function modernRenderer() {
+${modern.body}      return { GroupedModelSelect, css };
+    }
+    const signatures = ${JSON.stringify(legacy.signatures)};
+    const modernSignatures = ${JSON.stringify(modern.signatures)};
+    ${fingerprint.toString()}
+${bridge}
+    return { apply, inject };
+  },
+});
+`;
   mkdirSync('selector', { recursive: true });
-  writeFileSync('selector/client.js', `/* Derived from ${selector}; see LICENSE. */\n${source}`);
-  copyFileSync(join(cwd, 'package/LICENSE'), 'selector/LICENSE');
-  execFileSync(process.execPath, ['--test', 'tests/selector-switch.test.mjs'], {
-    stdio: 'inherit', env: { ...process.env, PIXEL_OFFICIAL_SELECTOR: join(cwd, 'package/lib/client.js') },
-  });
+  writeFileSync('selector/client.js', source);
+  writeFileSync('selector/LICENSE', legacy.license);
+  for (const { raw } of [legacy, modern]) {
+    execFileSync(process.execPath, ['--test', 'tests/selector-switch.test.mjs', 'tests/selector101.test.mjs'], {
+      stdio: 'inherit', env: { ...process.env, PIXEL_OFFICIAL_SELECTOR: raw },
+    });
+  }
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

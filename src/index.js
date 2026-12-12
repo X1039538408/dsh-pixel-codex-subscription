@@ -1,6 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { LlmError, normalizeApiKey, resolveRetryPolicy } from '@deepseek-ai/dsh-llm';
+import * as llm from '@deepseek-ai/dsh-llm';
+import * as credentialsApi from '@deepseek-ai/dsh-credentials';
+const { LlmError, resolveRetryPolicy } = llm;
+// DSH 0.3 moved API key validation to the credential service.
+const normalizeApiKey = credentialsApi.normalizeApiKey ?? llm.normalizeApiKey;
+if (typeof normalizeApiKey !== 'function') throw new Error('DSH API key validator unavailable');
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import { DISPLAY, GROUPS, MODEL_FIELD, PROVIDERS, validateModels } from './catalog.js';
 import { modelStatus, createManagement } from './management.js';

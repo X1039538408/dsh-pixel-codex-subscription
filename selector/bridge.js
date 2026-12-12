@@ -89,11 +89,17 @@
                 current.entry.component === current.menu && ui.options === current.options) return;
             current?.dispose();
             current = undefined;
+            if (ui?.kind !== 'popupSelect' || typeof ui.onSelect !== 'function' || typeof ui.options !== 'function') return;
+            const modern = ui.searchMode === undefined && typeof ui.searchLabels === 'function';
+            if (!modern && ui.searchMode !== 'fuzzy-label') return;
+            const [componentId, optionsId] = modern ? modernSignatures : signatures;
+            if (fingerprint(ui.options) !== optionsId) return;
             const entry = entries.find(e => e.locale === 'model' && typeof e.inject === 'function' &&
               e.children?.[slot + '.label']?.kind === 'single' && e.children?.[slot + '.options']?.kind === 'list' &&
-              typeof e.component === 'function' && fingerprint(e.component) === signatures[0]);
-            if (!entry || ui?.kind !== 'popupSelect' || ui.searchMode !== 'fuzzy-label' ||
-                typeof ui.onSelect !== 'function' || typeof ui.options !== 'function' || fingerprint(ui.options) !== signatures[1]) return;
+              (!modern || e.children?.[slot + '.pane']?.kind === 'keyed') &&
+              typeof e.component === 'function' && fingerprint(e.component) === componentId);
+            if (!entry) return;
+            const { GroupedModelSelect, css } = modern ? modernRenderer() : legacyRenderer();
             const original = entry.component, getOptions = ui.options;
             let active = true, unannounce, unregister, stopWatching, style;
             const commandUi = ctx.get('commandUi');
@@ -163,5 +169,5 @@
         const unsubscribe = slots.subscribe(slot, sync);
         sync();
         return () => { stopped = true; unsubscribe(); current?.dispose(); };
-      }, 'Pixel selector: reversible rc.5 presentation');
+      }, 'Pixel selector: reversible presentation');
     }

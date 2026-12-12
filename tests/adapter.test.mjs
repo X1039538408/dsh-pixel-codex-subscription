@@ -92,12 +92,13 @@ test('saved reasoning Astra advertises and sends extended efforts without changi
   const adapter = createPixelAdapter(() => profiles, { read: async () => 'sk-test-only' });
   const prepared = await adapter.prepareCall(provider, model);
   assert.deepEqual(prepared.model.reasoning.efforts.map(x => x.id), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-  assert.equal(prepared.model.reasoning.defaultEffort, undefined);
-  for (const reasoningEffort of ['high', 'xhigh', 'max']) {
+  // DSH 0.3 exposes the implicit off level; both versions send the same wire default.
+  assert.ok([undefined, 'off'].includes(prepared.model.reasoning.defaultEffort));
+  for (const reasoningEffort of [undefined, 'high', 'xhigh', 'max']) {
     const request = { provider, model, reasoningEffort, messages: [{ role: 'user', content: content('fixture') }], maxTokens: 8 };
     for await (const event of (reasoningEffort === 'max' ? adapter : prepared).stream(request)) assert.notEqual(event.type, 'error');
   }
-  assert.deepEqual(sent, ['high', 'xhigh', 'max']);
+  assert.deepEqual(sent, ['none', 'high', 'xhigh', 'max']);
 });
 
 test('DSH sends Kimi default low and explicit off independently', async () => {
