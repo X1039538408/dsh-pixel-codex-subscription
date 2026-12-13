@@ -488,6 +488,14 @@ test('stream idle timeout uses numeric presets and only displays confirmed chang
   assert.equal(Number(select.props.value), 20, 'missing timeout is not a confirmed change');
 });
 
+test('gateway diagnostics show both routes and copy only a validated CDN reference', async t => {
+  const attempt={status:502,route:'cn',outcome:'failed',retryIndex:0,gatewayId:'abcdef1234567890123',message:'private-html'};
+  const {root,text}=await mount(t,({action})=>action==='latestRequest'?{ok:true,attempt,history:[attempt],routes:[{route:'cn',routeFailures:2}]}:{ok:true,status:{...managed().status,endpoint:{baseURL:'https://cn.ai-pixel.online/v1'}}});
+  await click(root,'读取最近请求');
+  assert.match(text(),/国内入口 连续故障 2 次.*国际入口 无记录/);
+  assert.match(field(root,'诊断摘要').props.value,/HTTP 502.*CDN 请求 ID abcdef1234567890123/);
+  assert.doesNotMatch(text(),/private-html/);
+});
 test('history shows at most 20 expandable safe snapshots, room and copy stay on latest', async t => {
   const attempt = { at: 1700000000000, model: 'gpt-5', outcome: 'failed', phase: 'streaming', failure: 'IDLE_TIMEOUT',
     durationMs: 603000, headersMs: 100, firstEventMs: 3000, lastEventAgoMs: 600000, eventCount: 4, consecutiveFailures: 2,

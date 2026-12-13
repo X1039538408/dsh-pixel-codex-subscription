@@ -36,6 +36,9 @@ export function pixelRequestId(response, secret) {
     && !/^(sk-|nap_)/i.test(id) && !(secret && id.includes(secret)) ? id : undefined;
 }
 export async function boundedJson(response, maxBytes, signal) {
+  return JSON.parse(await boundedText(response, maxBytes, signal));
+}
+async function boundedText(response, maxBytes, signal) {
   if (!response.body) throw new Error('Missing JSON body');
   const reader = response.body.getReader();
   const cancel = () => { void reader.cancel().catch(() => {}); };
@@ -51,7 +54,7 @@ export async function boundedJson(response, maxBytes, signal) {
       if ((size += value.byteLength) > maxBytes) throw new Error('JSON body exceeds limit');
       chunks.push(value);
     }
-    return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+    return Buffer.concat(chunks, size).toString('utf8');
   } catch (error) {
     // A cloned response may still have another reader; never await tee cancellation.
     cancel();
@@ -61,11 +64,20 @@ export async function boundedJson(response, maxBytes, signal) {
     reader.releaseLock();
   }
 }
-export async function safeHttpError(response, trace) {
-  if (!response.headers.get('content-type')?.includes('application/json')) return undefined;
+export async function safeHttpError(response, trace, secret) {
+  const gateway = trace && [502,503,504].includes(response.status);
+  if (!gateway && !response.headers.get('content-type')?.toLowerCase().includes('application/json')) return undefined;
   try {
-    const body = await boundedJson(response.clone(), 16 * 1024, AbortSignal.timeout(250));
+    const text = await boundedText(response.clone(), 16 * 1024, AbortSignal.timeout(250));
+    if (gateway && /^\s*</.test(text) && text.includes('QEdge CDN')) {
+      const id = /id="label-request-id"><\/span>\s*<span class="v">([a-f0-9]{16,40})<\/span>/i.exec(text)?.[1];
+      if (id && !secret?.includes(id)) trace.gatewayId = id;
+      return;
+    }
+    const body = JSON.parse(text);
     const message = body?.error?.message;
+    if (gateway && typeof message === 'string' && message.length <= 1024 && !/[<>]/.test(JSON.stringify(body))
+        && response.headers.get('content-type')?.toLowerCase().includes('application/json')) trace.apiError = true;
     // Keep only a veto, never an untrusted business code or message.
     if (trace && [429,502,503,504].includes(response.status)) {
       const code = body?.error?.code ?? body?.code;
@@ -129,6 +141,7 @@ export function recentAttempt(now = Date.now, observer) {
           outcome: context ? outcome : trace.outcome,
         };
         if (failure === 'IDLE_TIMEOUT') item.code = 'TIMEOUT';
+        if (trace.gatewayId) item.gatewayId = trace.gatewayId;
         if (context?.route) {
           for (const key of ['route','retryIndex','switchReason','switched','routeFailures','cooldownUntil']) item[key] = context[key];
         }

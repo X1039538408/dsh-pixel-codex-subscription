@@ -54,6 +54,10 @@ export function createRecovery({ baseURL, policy, alternate, now = Date.now, pau
       if (retryIndex && (signal?.aborted || generation !== health)) throw new LlmError('Pixel retry cancelled', 'ABORTED');
       const context = { sessionId: options.sessionId, provider: options.provider, model: options.model, effort: options.reasoningEffort, route, retryIndex, switchReason, switched };
       const record = begin(context);
+      record.gatewaySummary = () => {
+        const mode = !cfg.enabled ? '自动重试已关闭' : cfg.mode === 'conservative' ? '保守模式不重试网关错误' : retryIndex >= cfg.maxRetries ? '已达重试上限' : '';
+        return [route === 'cn' ? '国内线路' : '国际线路', switched && '已切线', `已重试 ${retryIndex} 次`, mode].filter(Boolean).join(' · ');
+      };
       let trace, emitted = false, terminal, error, done = false;
       const sent = record.sent;
       record.sent = data => { trace = data; sent(data); };
@@ -116,7 +120,7 @@ export function createRecovery({ baseURL, policy, alternate, now = Date.now, pau
       }
     }
   }
-  return { run, reset({ credentials = true } = {}) {
+  return { run, health: () => [...health.keys()].map(route => ({route, ...state(route)})), reset({ credentials = true } = {}) {
     health = new Map();
     if (credentials) keyEpoch++;
   } };

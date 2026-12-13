@@ -108,7 +108,17 @@ function pixelFetch(fetch, endpoint, api, apiKey, session, userAgent, trace, rec
     record?.headers?.(trace);
     if (!response.ok) {
       trace.code = suggestedAction(response.status);
-      trace.pixelCode = await safeHttpError(response, trace);
+      trace.pixelCode = await safeHttpError(response, trace, apiKey);
+      const gateway = [502,503,504].includes(response.status);
+      if ((gateway && !trace.apiError) || /text\/html|application\/xhtml/i.test(response.headers.get('content-type') ?? '')) {
+        // Do not pass the CDN page, headers or status text into SDK error messages.
+        void response.body?.cancel().catch(() => {});
+        const message = [gateway ? 'Pixel 网关异常' : 'Pixel 返回了网页而非接口数据',
+          gateway && record?.gatewaySummary?.(), trace.pixelCode && `Pixel ${trace.pixelCode}`,
+          trace.gatewayId && `CDN 请求 ID ${trace.gatewayId}`,
+          trace.noRetry || !gateway ? '请检查连接诊断。' : '请稍后再试，持续失败请联系 Pixel。'].filter(Boolean).join(' · ');
+        return new Response(message, {status:response.status});
+      }
     }
     return response;
   };

@@ -36,6 +36,32 @@ function fixture(replies, policy={}, {model='gpt-6.2-sol', pause, proxyMode='dir
   return {consume,requests,recent,delays,recovery,tick:ms=>{clock+=ms;},rotate:()=>{key='sk-changed';}};
 }
 
+const gateway = (status=502, type='text/html') => () => new Response('<!DOCTYPE html><style>private-css</style><span id="label-request-id"></span><span class="v">abcdef1234567890123</span>192.0.2.1<script>secret</script>QEdge CDN', {status, headers:{'content-type':type}});
+test('gateway page is replaced before the SDK, without enabling billable retries',async()=>{
+  const f=fixture([gateway()]);
+  const result=JSON.stringify(await f.consume());
+  assert.doesNotMatch(result,/DOCTYPE|private-css|192\.0\.2|<script|secret/i);
+  assert.match(result,/502.*国内.*保守/);
+  assert.match(result,/abcdef1234567890123/);
+  assert.equal(f.requests.length,1);
+  assert.equal(f.recent.history()[0].gatewayId,'abcdef1234567890123');
+  assert.equal(f.recent.history()[0].requestId,undefined);
+});
+test('gateway failover recovers or reports final retry and route without leaking HTML',async()=>{
+  const f=fixture([gateway(),ok],{mode:'balanced'});
+  assert.equal((await f.consume()).at(-1).reason.kind,'stop');
+  assert.deepEqual(f.requests.map(r=>r.alternate),[false,true]);
+  assert.deepEqual(f.recovery.health().map(r=>[r.route,r.routeFailures]),[['cn',1],['api',0]]);
+  f.recovery.reset();
+  assert.deepEqual(f.recovery.health(),[]);
+  for(const model of ['gpt-6.2-sol','kimi-k3.1-pro','deepseek-v4.1-flash-1017']) {
+    const g=fixture([gateway(503),gateway(504,'text/plain')],{mode:'balanced',maxRetries:1},{model});
+    const result=JSON.stringify(await g.consume());
+    assert.doesNotMatch(result,/DOCTYPE|private-css|192\.0\.2|secret/i);
+    assert.match(result,/504.*国际.*已重试 1 次/);
+    assert.deepEqual(g.delays,[1000]);
+  }
+});
 test('real prepared and direct calls: same payload and one terminal result on either backup',async()=>{
   for(const proxyMode of ['direct','environment']) {
     const f=fixture([fail('ECONNREFUSED'),ok],{},{proxyMode});

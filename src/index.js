@@ -220,7 +220,7 @@ export function createRpcHandler({ label = modelName, pricing = createPricing(),
           if (!diagnostics) break;
           const logTokenConfigured = Boolean(await diagnostics.logCredential.read());
           const history = diagnostics.recent.history();
-          return reply({ ok: true, attempt: diagnostics.recent.get(), history, metrics: summarize(history), stability: stability(history, diagnostics.idle?.() ?? 10), logTokenConfigured });
+          return reply({ ok: true, attempt: diagnostics.recent.get(), history, routes: diagnostics.health?.(), metrics: summarize(history), stability: stability(history, diagnostics.idle?.() ?? 10), logTokenConfigured });
         }
         case 'setLogToken': {
           if (!diagnostics) break;
@@ -278,7 +278,7 @@ export function apply(ctx, input) {
   const scope = new AsyncLocalStorage();
   const readTracker = () => scope.getStore();
   const keys = credentialAccess(ctx.credentials);
-  const diagnostics = { recent, idle: () => config.streamIdleTimeoutMinutes, fetch: transport.fetch, logCredential: logCredential(ctx.credentials) };
+  const diagnostics = { recent, health: () => recovery.health(), idle: () => config.streamIdleTimeoutMinutes, fetch: transport.fetch, logCredential: logCredential(ctx.credentials) };
   ctx.on('credentials/reference-updated', ref => {
     if (ref === PRIVATE_REF || ref === NATIVE_REF) { recent.clear(); observe.reset(); probe.reset(); recovery.reset(); management.reset(); }
   });
