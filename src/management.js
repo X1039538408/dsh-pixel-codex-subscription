@@ -91,6 +91,7 @@ export function createManagement({keys, reads, config, local}) {
           try { row = validateCustom(item); } catch { invalid(); }
           if (op === 'edit') {
             if (!old?.custom || old.api !== row.api) invalid();
+            if (row.name === old.name) row = { ...row, name: custom.get(id).name };
           } else {
             const offered = directory.rows.get(id);
             if (old || !offered || (offered.apis.length && !offered.apis.includes(row.api))) invalid();

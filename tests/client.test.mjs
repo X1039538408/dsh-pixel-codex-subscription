@@ -316,7 +316,7 @@ test('handshake button only checks upgrade and safe aggregate labels render', as
   await click(root,'仅测试 WebSocket 握手');
   assert.match(text(),/握手失败.*41 毫秒.*HTTP 400.*协议升级失败/); assert.doesNotMatch(text(),/sk-test/);
   await click(root,'读取最近请求');
-  assert.match(text(),/日常稳定性.*66.7%.*P50.*P95.*长输入缓存占比.*0%.*gpt-5.*high.*room-5.*20 分钟/);
+  assert.match(text(),/日常稳定性.*66.7%.*P50.*P95.*长输入缓存占比.*0%.*GPT-5.*high.*room-5.*20 分钟/);
   assert.deepEqual(calls.map(c=>c[2].action),['status','diagnoseHandshake','latestRequest']);
 });
 test('ordinary SSE metrics preserve zeroes, omit missing data and never start a probe', async t => {
@@ -503,13 +503,14 @@ test('history shows at most 20 expandable safe snapshots, room and copy stay on 
   await click(root, '读取最近请求');
   const rows = field(root, '请求历史').findAllByType('details');
   assert.equal(rows.length, 20);
-  assert.match(rows[0].findByType('summary').children.join(''), /2023.*gpt-5.*失败/);
+  assert.match(rows[0].findByType('summary').children.join(''), /2023.*GPT-5.*失败/);
   assert.match(rows[1].findByType('summary').children.join(''), /old-model.*已完成/);
   assert.match(text(), /已取消.*进行中.*等待响应/);
   assert.doesNotMatch(text(), /unsafe echo|private text|nap_hidden|sk-hidden|sk-secret|snapshot-17/);
   await click(root, '查询命中房间');
   assert.deepEqual(payload(calls), { action: 'lookupRoom', requestId: attempt.requestId });
   const copy = field(root, '诊断摘要').props.value;
+  assert.ok(copy.includes('gpt-5'));
   for (const piece of ['空闲超时', '接收中', '603', '100 毫秒', '3 秒', '600 秒', '4 个事件', '连续失败 2 次', 'room-123']) assert.ok(copy.includes(piece), piece);
   assert.doesNotMatch(copy, /request-older|old-model/);
   await act(async () => root.findAllByProps({ type: 'password' })[0].props.onChange({ currentTarget: { value: 'new-key' } }));
@@ -523,6 +524,40 @@ const recommendation = {
   sources: { api: '目录声明', contextWindow: '公开资料', maxTokens: '接口声明' },
 };
 const smart = { ...candidate, recommendation };
+const priced = { ...smart, recommendation: { ...recommendation, contextWindow:500000,maxTokens:128000,limits:{contextWindow:500000,maxTokens:128000} } };
+const prices = () => ({ok:true,updatedAt:Date.now(), stale:false,models:[{id:'nova',tiers:[{min:0,max:271999,input:8,output:40},{min:272000,max:null,input:16,output:60}]}]});
+const pricingStatus = rows => ({ok:true,status:{...managed(rows).status,publicPricing:true}});
+test('tier defaults stay within capability, full remains opt-in and stale is ignored', async t => {
+  let stale=false;
+  const {root,text}=await mount(t,({action})=>action==='pricing'?{...prices(),stale}:action==='discoverModels'?{...directory,candidates:[priced]}:pricingStatus());
+  await click(root,'获取最新模型'); await click(root,'添加'); await click(root,'高级自定义');
+  assert.equal(field(root,'上下文长度').props.value,'271999');
+  assert.equal(field(root,'最大输出').props.value,'32768');
+  assert.ok(text().includes('272,000') && text().includes('平台基础价'));
+  await click(root,'充分发挥'); assert.equal(field(root,'上下文长度').props.value,'500000');
+  stale=true; await click(root,'刷新价格'); assert.ok(text().includes('已过期'));
+  assert.equal(button(root,'应用智能推荐'),undefined);
+});
+test('tier refresh never clobbers edits; applying and cancelling or renaming preserves saved values', async t=>{
+  let resolve;
+  const old={...candidate,api:'openai-completions',custom:true,enabled:true,group:'api',contextWindow:272000,maxTokens:128000};
+  const {root,calls}=await mount(t,({action,force})=>action==='pricing'?force?new Promise(r=>{resolve=r;}):prices():pricingStatus([old]));
+  await click(root,'编辑'); assert.equal(field(root,'最大输出').props.value,'128000');
+  act(()=>{button(root,'刷新价格').props.onClick();}); await change(root,'最大输出','45000');
+  await act(async()=>resolve(prices())); assert.equal(field(root,'最大输出').props.value,'45000');
+  await click(root,'应用智能推荐'); assert.equal(field(root,'最大输出').props.value,'32768');
+  await click(root,'取消'); assert.ok(!calls.some(c=>c[2].action==='manageModels'));
+  await click(root,'编辑'); await change(root,'显示名称','Mine'); await click(root,'保存修改');
+  const [saved]=payload(calls).models; assert.equal(saved.name,'Mine'); assert.equal(saved.maxTokens,128000); assert.equal(saved.contextWindow,272000);
+});
+test('tier edits require confirmation for directory estimates and preserve abilities', async t=>{
+  const old={...candidate,api:recommendation.api,custom:true,enabled:true,group:'api',contextWindow:272000,maxTokens:128000,vision:true,reasoning:false};
+  const estimate={...priced,recommendation:{...priced.recommendation,verified:false,limits:{}}};
+  const {root}=await mount(t,({action})=>action==='pricing'?prices():action==='discoverModels'?{...directory,candidates:[estimate]}:pricingStatus([old]));
+  await click(root,'获取最新模型'); await click(root,'编辑'); await click(root,'应用智能推荐');
+  assert.ok(button(root,'保存修改').props.disabled);
+  assert.ok(field(root,'确认使用估算值')); assert.equal(field(root,'支持图片').props.checked,true);
+});
 const savedSmart = { id: 'nova', name: 'Nova', api: 'openai-completions', contextWindow: 32000, maxTokens: 4096, reasoning: true, vision: false };
 
 test('smart add summarizes sources without numeric inputs; advanced presets respect limits and payload stays strict', async t => {

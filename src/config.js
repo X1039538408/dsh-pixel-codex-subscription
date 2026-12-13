@@ -70,7 +70,7 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
   const custom = read('customModels', []);
   const hidden = read('hiddenModels', []);
   if (!Array.isArray(custom) || custom.length > 512 || !Array.isArray(hidden)) throw new Error('Invalid Pixel model configuration');
-  const customModels = custom.map(row => Object.freeze(validateCustom(row)));
+  const customModels = custom.map(row => Object.freeze(validateCustom(row, { saved: true })));
   const ids = new Set([...CATALOG, ...customModels].map(row => row.id));
   if (ids.size !== CATALOG.length + custom.length || new Set(hidden).size !== hidden.length || hidden.some(id => !ids.has(id))) {
     throw new Error('Invalid Pixel model identities');

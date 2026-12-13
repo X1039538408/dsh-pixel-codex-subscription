@@ -9,6 +9,8 @@ if (typeof normalizeApiKey !== 'function') throw new Error('DSH API key validato
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai';
 import { DISPLAY, GROUPS, MODEL_FIELD, PROVIDERS, validateModels } from './catalog.js';
 import { modelStatus, createManagement } from './management.js';
+import { modelName } from './model-name.js';
+import { createPricing } from './pricing.js';
 import { localCatalog } from './enrich.js';
 import { createRecovery } from './recovery.js';
 import { Config, validateRecovery, IDLE_MINUTES, NETWORK_GUARD_MS, NATIVE_REF, PRIVATE_REF, createTransport, normalizeConfig } from './config.js';
@@ -134,7 +136,7 @@ export function createPixelAdapter(profiles, keys, resolveAttachments = () => un
 const failure = (code, message) => ({ ok: false, code, message });
 const reply = value => ({ ok: true, value });
 
-export function createRpcHandler({ probe, keys, status, setModels, setIdle, setRecovery, reads, management, manage, diagnostics, onKeySaved = () => {} }) {
+export function createRpcHandler({ label = modelName, pricing = createPricing(), probe, keys, status, setModels, setIdle, setRecovery, reads, management, manage, diagnostics, onKeySaved = () => {} }) {
   return async (method, payload, signal, peer) => {
     if (peer?.principal?.kind !== 'owner') return reply(failure('ACCESS_DENIED', '仅 DSH 所有者可访问 Pixel 配置。'));
     if (method !== 'settings' || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -159,6 +161,7 @@ export function createRpcHandler({ probe, keys, status, setModels, setIdle, setR
           await keys.write(payload.key);
           onKeySaved();
           return reply({ ok: true, status: await status() });
+        case 'pricing': return reply({ ok: true, ...await pricing({ force: payload.force === true }) });
         case 'discoverModels': return reply({ ok: true, ...await management.refresh(signal) });
         case 'manageModels':
           await manage(payload);
@@ -196,8 +199,14 @@ export function createRpcHandler({ probe, keys, status, setModels, setIdle, setR
           const key = await keys.read();
           if (!key) return reply(failure('MISSING_CREDENTIAL', '请先配置 Pixel API Key。'));
           const snapshot = diagnostics.recent.wallet(sessionId);
+          const summarize = result => {
+            const wallet = snapshot.summary(result);
+            if (!wallet.latest?.model) return wallet;
+            const displayName = label(wallet.latest.model);
+            return displayName === wallet.latest.model ? wallet : { ...wallet, latest: { ...wallet.latest, displayName } };
+          };
           if (payload.action === 'walletLocal') {
-            return reply({ ok: true, wallet: snapshot.summary({ state: 'local', byId: new Map() }) });
+            return reply({ ok: true, wallet: summarize({ state: 'local', byId: new Map() }) });
           }
           const token = await diagnostics.logCredential.read();
           const read = diagnostics.billing ?? (await import('./billing.js')).readBilling;
@@ -205,7 +214,7 @@ export function createRpcHandler({ probe, keys, status, setModels, setIdle, setR
           if (key !== await keys.read() || token !== await diagnostics.logCredential.read() || !snapshot.current()) {
             return reply(failure('WALLET_CHANGED', '钱包数据已变化，请刷新。'));
           }
-          return reply({ ok: true, wallet: snapshot.summary(result) });
+          return reply({ ok: true, wallet: summarize(result) });
         }
         case 'latestRequest': {
           if (!diagnostics) break;
@@ -400,7 +409,7 @@ export function apply(ctx, input) {
     writes = operation.catch(() => {});
     return operation;
   }
-  const handler = createRpcHandler({ probe, keys, reads, setRecovery, setIdle, setModels, management, manage, diagnostics, onKeySaved() {
+  const handler = createRpcHandler({ label: id => modelName(id, config.customModels.find(m => m.id === id)?.name), probe, keys, reads, setRecovery, setIdle, setModels, management, manage, diagnostics, onKeySaved() {
     observe.reset(); probe.reset();
     management.reset();
     recovery.reset();
@@ -421,7 +430,7 @@ export function apply(ctx, input) {
       configured: Boolean(await keys.read()),
       endpoint: { baseURL: initial.baseURL, proxyMode: initial.proxyMode },
       logTokenConfigured: Boolean(await diagnostics.logCredential.read()),
-      ...state,
+      ...state, publicPricing: true,
       groups: Object.fromEntries(GROUPS.map(group => [group, {
         provider: PROVIDERS[group], registered: entries.get(group)?.active === true, canConfigure: entries.has(group) && !occupied.has(group),
       }])),

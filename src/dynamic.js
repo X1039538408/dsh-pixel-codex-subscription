@@ -1,3 +1,4 @@
+import { modelName } from './model-name.js';
 import { CATALOG, extendedCodexEfforts, familyReference } from './catalog.js';
 
 const RESPONSES = 'openai-responses';
@@ -52,7 +53,7 @@ function candidate(id, rows) {
     && !(apis.length === 1 && apis[0] === MESSAGES);
   // Pixel's GPT directory can advertise Chat alone even for known working
   // Responses routes. Offer manual confirmation, not automatic fallback.
-  const result = { id, name: safeName(name) ? name.trim() : id, apis, vision, reasoning };
+  const result = { id, name: modelName(id, safeName(name) ? name.trim() : id), apis, vision, reasoning };
   if (/^(?:openai\/)?gpt-/i.test(id) && apis.includes(CHAT) && !apis.includes(RESPONSES)) {
     result.manualResponses = true;
     apis.unshift(RESPONSES);
@@ -79,12 +80,13 @@ export function discover(body) {
   return models;
 }
 
-export function validateCustom(row) {
+export function validateCustom(row, { saved = false } = {}) {
   if (!row || typeof row !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(row))
     || Object.keys(row).some(key => !fields.has(key))) throw new Error('模型配置字段无效。');
   const { id, name, api, contextWindow, maxTokens, vision = false, reasoning = false } = row;
   if (!safeId(id) || builtinIds.has(id.toLowerCase()) || excluded.test(id)) throw new Error('模型 ID 无效或已保留。');
-  if (!safeName(name) || excluded.test(name)) throw new Error('模型名称无效。');
+  const empty = saved && (name == null || (typeof name === 'string' && /^ {0,128}$/.test(name)));
+  if (!empty && (!safeName(name) || excluded.test(name))) throw new Error('模型名称无效。');
   if (!APIS.includes(api)) throw new Error('不支持该模型协议。');
   if (!positive(contextWindow, MAX_CONTEXT) || !positive(maxTokens, MAX_OUTPUT) || maxTokens > contextWindow) {
     throw new Error('上下文与最大输出必须为有效正整数，最大输出不得超过上下文。');
@@ -92,11 +94,12 @@ export function validateCustom(row) {
   if (typeof vision !== 'boolean' || typeof reasoning !== 'boolean' || (api === MESSAGES && reasoning)) {
     throw new Error('模型能力配置无效。');
   }
-  return { id, name: name.trim(), api, contextWindow, maxTokens, vision, reasoning };
+  return { id, name: empty ? name : name.trim(), api, contextWindow, maxTokens, vision, reasoning };
 }
 
 export function toCatalog(row) {
-  const { vision, ...model } = validateCustom(row);
+  const { vision, ...model } = validateCustom(row, { saved: true });
+  model.name = modelName(model.id, model.name);
   model.group = model.api === RESPONSES ? 'codex' : 'api';
   model.input = vision ? ['text', 'image'] : ['text'];
   if (model.api === CHAT) {

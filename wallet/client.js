@@ -112,7 +112,7 @@ window.__ModuleLoader__.load({
       return h('div', { style: { display: 'grid', gap: 6 } },
         notice && h('div', { role: 'status', style: quiet }, notice),
         latest && h('strong', null, '最近一次请求'),
-        latest && row('模型', [latest.model, latest.effort].filter(s => typeof s === 'string').join(' · ') || '—'),
+        latest && row('模型', [latest.displayName || latest.model, latest.effort].filter(s => typeof s === 'string').join(' · ') || '—'),
         latest && row('房间', /^room-\d{1,20}$/.test(latest.room) ? latest.room : '—'),
         latest && row('缓存命中率', ratio === undefined ? '—' : `${(ratio * 100).toFixed(1)}%`),
         ratio !== undefined && h('progress', { 'aria-label': '缓存命中率', value: ratio, max: 1, style: { width: '100%', height: 6 } }),
