@@ -2,6 +2,14 @@
 
 适用 **DeepSeek Harness 0.2.2-rc.5 和 0.3.0-rc.1**。提供 Responses、Chat Completions 和 Messages 三种协议、模型管理、连接诊断及账单匹配。新增本地用量快照，打开钱包无需等待远端账单。
 
+## 1.0.2：按输入计费档推荐
+
+模型管理只读访问 [Pixel 公开价目](https://api.ai-pixel.online/api/pricing)，不携带密钥、对话或用量；内存缓存 24 小时，可手动刷新。仅对精确匹配、规则可核验的长度分档调整推荐。价格过期、缺失或无法解析时按模型能力或原值设置。基础价按每百万 token 计，非分组实付价。
+
+新增模型默认均衡：取能力参考和首档末值中较小的窗口，最大输出不超过参考值、窗口的 1/8 和 32,768。经济进一步缩小窗口，长文及充分发挥可跨档。总输入含缓存读写，计价分界不是容量限制。压缩点仅按宿主默认策略及全额输出预留估算。
+
+已有模型不会自动修改。点击「应用智能推荐」只填入长度草稿，保存后才生效。默认显示名如 GPT-6.3 Astra 不改变请求 ID，保留自定义名称。
+
 ## 安装或升级到 Pixel 1.0
 
 **已安装旧版分组与钱包？** 请先在插件管理中停用 `dsh-pixel-model-grouping`，刷新确认原生菜单恢复，再原位更新主包并刷新。不要卸载主包，不要重新启用旧扩展。仅安装了旧主包的用户直接更新即可。
@@ -10,7 +18,7 @@
 
 仅在 DSH 0.2.2-rc.5 上，如需回退，先恢复 [主包 0.8.2](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v0.8.2)，刷新，再按原状启用 [分组与钱包 0.3.2](https://github.com/X1039538408/dsh-pixel-model-grouping/releases/tag/v0.3.2)。
 
-1. 新用户仅下载 [Pixel 1.0.1](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v1.0.1) 的 `.tgz`，进入「设置 → 插件 → 添加插件」，安装后刷新。需要联网下载依赖。ZIP 是插件文件备份。
+1. 新用户仅下载 [Pixel 1.0.2](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v1.0.2) 的 `.tgz`，进入「设置 → 插件 → 添加插件」，安装后刷新。需要联网下载依赖。ZIP 是插件文件备份。
 2. 在「设置 → Pixel 配置」保存 Pixel API Key。如要查询房间和账单，另配置同一账号的只读日志令牌（`usage:read`）。不要把凭据提交到仓库或 Issue。
 3. 选用 `pixel-codex-subscription` 或 `pixel-api`，点击余额。原生 `pixel-codex` 不显示此钱包。在「Pixel 配置 → 界面增强」独立开关模型分组和快捷钱包，偏好仅保存在当前浏览器。DSH 官方选择器始终保留；关闭分组或分组脚本未加载时，直接使用官方菜单和 `/model`。钱包与分组独立加载。没有准确匹配的账单时不估算费用。
 
@@ -38,7 +46,7 @@ https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/
 
 ## 安装与配置
 
-1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-1.0.1.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
+1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-1.0.2.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
 2. 在「设置 → Pixel 配置」查看 Key 状态。插件优先从 DSH 凭据服务读取 `PIXEL_CODEX_SUBSCRIPTION_API_KEY`，未配置再读现有 Pixel 路由使用的 `PIXEL_API_KEY`。保存新 Key 只写入插件独立槽，不会覆盖旧路由的 Key。
 3. 在「模型管理」点「获取最新模型」，筛选「待添加」。只读获取当前 Key 的目录，不会发起模型生成，也不会自动启用。明确仅支持其他协议的模型、Gemini 和 Antigravity 不提供添加。单击「添加」确认协议、上下文与输出上限，缺失时按服务商文档补充；仅确认支持时才勾选图片或推理。批量添加跳过资料不完整的候选。目录可见不保证模型支持工具或实际生成。已开启推理的自定义 GPT-6 系列 Responses 模型（Astra、Sol、Luna、Terra）保留原档位并提供 xhigh、max，不必重加。扩展档位来自同族参考，不保证上游支持；如遇拒绝，请手动选回 high。
 4. 可按名称、ID、协议和状态筛选，选择多项后批量隐藏或恢复。隐藏不删除定义，原生 Pixel 条目不受影响。新增模型可编辑名称、长度与能力，ID 和协议固定。模型选择与定义保存到当前 DSH 配置，目录仅临时保存；切换 Key、刷新其他窗口或超过一小时后添加前需重新获取。查询钱包余额需要令牌允许查询用户额度；无权限或无数据不会显示为 0。
