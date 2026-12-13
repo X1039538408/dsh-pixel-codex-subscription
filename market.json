@@ -22,6 +22,15 @@
       },
       "versions": [
         {
+          "version": "1.0.5",
+          "publishTimestamp": 1797189285,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/X1039538408/dsh-pixel-codex-subscription.git",
+            "commit": "d206b96465bb502949d3196fb03e36a4025abd1d"
+          }
+        },
+        {
           "version": "1.0.4",
           "publishTimestamp": 1797157516,
           "source": {
@@ -85,7 +94,7 @@
           }
         }
       ],
-      "icon": "https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/197f59e77325d1d445594c75748be73db4f06fdb/icon.svg"
+      "icon": "https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/d206b96465bb502949d3196fb03e36a4025abd1d/icon.svg"
     }
   ]
 }
