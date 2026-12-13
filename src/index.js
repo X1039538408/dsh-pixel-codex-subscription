@@ -50,6 +50,8 @@ export function credentialAccess(credentials) {
   };
 }
 
+const IMAGE_BYTE_LIMIT = 3 * 1024 * 1024;
+
 export function profileFor(config, group, fetch, beginAttempt) {
   const provider = PROVIDERS[group];
   const normalized = normalizeConfig(config, { loopback: true });
@@ -63,7 +65,10 @@ export function profileFor(config, group, fetch, beginAttempt) {
     transport: 'sse', timeoutMs: NETWORK_GUARD_MS,
     streamIdleTimeoutMs: normalized.streamIdleTimeoutMinutes * 60_000,
     maxRequestImageBytes: 20 * 1024 * 1024, requestImagePixelBudget: 1_500_000,
-    requestImageMaxBytes: 3 * 1024 * 1024, retryPolicy,
+    // Pixel constructs resolved profiles directly, bypassing the host's defaults.
+    requestImageMaxBytes: IMAGE_BYTE_LIMIT, // DSH 0.2
+    maxImageBytes: IMAGE_BYTE_LIMIT, requestImageBudgetCount: 20, // DSH 0.3
+    retryPolicy,
   });
 }
 
