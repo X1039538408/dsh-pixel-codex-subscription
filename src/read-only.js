@@ -94,11 +94,11 @@ export function createReadOnlyService({ baseURL, fetch }) {
     },
     async diagnose(key, signal) {
       const trace = { configured: Boolean(key) };
+      if (!key) return { ...trace, code: 'MISSING_CREDENTIAL', checks: [] };
       try {
         const body = await readJson(baseURL, fetch, key, 'models', signal, trace);
-        return { ...trace, code: key ? 'OK' : 'MISSING_CREDENTIAL', checks: key ? describeAvailability(body) : [] };
+        return { ...trace, code: 'OK', checks: describeAvailability(body) };
       } catch (error) {
-        if (!key && trace.status === 401) trace.code = 'MISSING_CREDENTIAL';
         return { ...trace, code: trace.code || (error instanceof ReadError ? error.code : 'UPSTREAM') };
       }
     },

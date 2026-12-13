@@ -5,6 +5,14 @@ import { Config, normalizeConfig } from '../src/config.js';
 import { createReadOnlyService } from '../src/read-only.js';
 import { createManagement, modelStatus } from '../src/management.js';
 import { discover } from '../src/dynamic.js';
+test('fresh configuration has no implicit built-in models while saved choices survive',()=>{
+  const fresh=normalizeConfig({});
+  assert.deepEqual(fresh.enabledModels,[]);
+  assert.deepEqual(fresh.enabledApiModels,[]);
+  assert.deepEqual(modelStatus(fresh).models,[]);
+  const legacy=normalizeConfig({enabledModels:['gpt-6-luna'],enabledApiModels:['kimi-k3.1-pro']});
+  assert.deepEqual(modelStatus(legacy).models.map(model=>model.id),['gpt-6-luna','kimi-k3.1-pro']);
+});
 test('Chat-only GPT listing permits explicit Responses confirmation without silently choosing either',()=>{
   const [candidate]=discover({data:[{id:'gpt-6.3-astra',supported_endpoint_types:['openai']}]});
   assert.equal(candidate.manualResponses,true);
@@ -62,4 +70,27 @@ test('hidden definition survives persisted config, prepared dispatch and edits; 
 test('late discovery after credential rotation never becomes active',async()=>{
   const f=fixture(async()=>{f.rotate();return Response.json({data:[{id:row.id}]});});
   assert.equal((await f.invoke({action:'discoverModels'})).code,'STALE_DIRECTORY');
+});
+test('candidate key must produce a valid fresh directory before its snapshot can be accepted',async()=>{
+  let current='sk-old-key'; const calls=[];
+  const cfg=normalizeConfig({});
+  const keys={read:async()=>current};
+  const reads={directory:async key=>{calls.push(key);return {data:[{id:'gpt-6-luna',supported_endpoint_types:['openai-responses'],context_window:272000,max_output_tokens:128000}]}},detail:async()=>undefined};
+  const manager=createManagement({keys,reads,config:()=>cfg});
+  const verified=await manager.verify('sk-new-key');
+  assert.equal(calls[0],'sk-new-key');
+  assert.equal(verified.candidates[0].id,'gpt-6-luna');
+  assert.doesNotMatch(JSON.stringify(verified),/sk-new-key/);
+  current='sk-new-key';
+  manager.reset();
+  manager.accept(current,verified);
+  const patch=await manager.patch({op:'add',revision:modelStatus(cfg).revision,snapshot:verified.snapshot,
+    models:[{id:'gpt-6-luna',name:'GPT-6 Luna',api:'openai-responses',contextWindow:272000,maxTokens:128000,reasoning:true,vision:true}]});
+  assert.deepEqual(patch.enabledModels,['gpt-6-luna']);
+});
+test('a successful empty server directory is a valid candidate snapshot',async()=>{
+  const manager=createManagement({keys:{read:async()=>undefined},reads:{directory:async()=>({data:[]})},config:()=>normalizeConfig({})});
+  const directory=await manager.verify('sk-empty-key');
+  assert.deepEqual(directory.candidates,[]);
+  assert.equal(directory.offline,false);
 });

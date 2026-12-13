@@ -44,7 +44,7 @@ export const CATALOG = Object.freeze([
 export const MODEL_FIELD = Object.freeze({ codex: 'enabledModels', api: 'enabledApiModels' });
 export const DEFAULT_MODELS = Object.freeze(Object.fromEntries(GROUPS.map(group => [MODEL_FIELD[group], Object.freeze(CATALOG.filter(row => row.group === group).map(row => row.id))])));
 export function validateModels(group, ids) {
-  if (!GROUPS.includes(group) || !Array.isArray(ids) || (group === 'codex' && ids.length === 0)) throw new Error('Invalid model selection');
+  if (!GROUPS.includes(group) || !Array.isArray(ids)) throw new Error('Invalid model selection');
   const allowed = DEFAULT_MODELS[MODEL_FIELD[group]];
   if (ids.length > allowed.length || new Set(ids).size !== ids.length || ids.some(id => !allowed.includes(id))) throw new Error('Invalid model selection');
   return allowed.filter(id => ids.includes(id));

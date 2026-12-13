@@ -48,8 +48,8 @@ export const Config = z.object({
   baseURL: z.string(),
   proxyMode: z.union(['direct', 'environment'].map(value => z.const(value))).default('direct'),
   verbosity: z.union(['low', 'medium', 'high'].map(value => z.const(value))).default('low'),
-  enabledModels: z.array(z.string()).default([...DEFAULT_MODELS.enabledModels]).volatile(),
-  enabledApiModels: z.array(z.string()).default([...DEFAULT_MODELS.enabledApiModels]).volatile(),
+  enabledModels: z.array(z.string()).default([]).volatile(),
+  enabledApiModels: z.array(z.string()).default([]).volatile(),
 });
 
 export function normalizeConfig(input = {}, { loopback = false } = {}) {
@@ -92,8 +92,8 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
     modelLimits: Object.freeze(modelLimits),
     customModels: Object.freeze(customModels), hiddenModels: Object.freeze([...hidden]),
     baseURL: `${url.origin}/v1`, proxyMode, verbosity,
-    enabledModels: Object.freeze(validateModels('codex', read('enabledModels', DEFAULT_MODELS.enabledModels))),
-    enabledApiModels: Object.freeze(validateModels('api', read('enabledApiModels', DEFAULT_MODELS.enabledApiModels))),
+    enabledModels: Object.freeze(validateModels('codex', read('enabledModels', []))),
+    enabledApiModels: Object.freeze(validateModels('api', read('enabledApiModels', []))),
   });
 }
 

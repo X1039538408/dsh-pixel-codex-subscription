@@ -7,7 +7,7 @@ import {createRpcHandler} from '../src/index.js';
 import {cacheUsage,createObserver,summarize} from '../src/metrics.js';
 
 function fixture(hook, connect) {
-  const state = {key:'sk-example',calls:[],lookups:[],closed:0,config:normalizeConfig({})};
+  const state = {key:'sk-example',calls:[],lookups:[],closed:0,config:normalizeConfig({enabledModels:['gpt-6-luna']})};
   const diagnostics = {logCredential:{read:async()=>`nap_${'a'.repeat(43)}`},fetch: async url=>{
     const request_id=url.searchParams.get('request_id'); state.lookups.push(request_id);
     return Response.json({success:true,data:{items:[{request_id,type:2,group:'room-12'}]}});
