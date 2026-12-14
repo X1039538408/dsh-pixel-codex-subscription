@@ -39,6 +39,7 @@ test('same SDK transport failure now preserves DNS vs socket code without adding
     assert.match(result.errorMessage, new RegExp(code));
     assert.doesNotMatch(JSON.stringify({ result, trace }), /sensitive text|sk-test/);
   }
+  assert.equal(transportCode({ code: 'PROXY_NOT_CONFIGURED', message: key }), 'PROXY_NOT_CONFIGURED');
   assert.equal(transportCode({ code: 'arbitrary-secret', message: key }), 'TRANSPORT');
   assert.equal(transportCode(null, AbortSignal.abort(new DOMException('', 'TimeoutError'))), 'TIMEOUT');
 });
@@ -55,18 +56,21 @@ test('request diagnostics capture a safe HTTP status, Pixel code and own respons
   assert.equal(pixelRequestId(new Response(null, { headers: { 'x-oneapi-request-id': pat } }), key), undefined);
 });
 
-test('diagnostic GET separates no key, unauthorized, DNS and visible models without generating', async () => {
-  const responses = [Response.json({}, { status: 401, headers }), Response.json({}, { status: 401, headers }), fault('ENOTFOUND'), Response.json({ data: [{ id: model }] })];
+test('diagnostic GET makes no request without a key and separates auth, DNS and visible models', async () => {
+  const responses = [Response.json({}, { status: 401, headers }), fault('ENOTFOUND'), Response.json({ data: [{ id: model }] })];
+  let calls=0;
   const reads = createReadOnlyService({ baseURL, fetch: async (url, init) => {
+    calls++;
     assert.equal(url, `${baseURL}/models`);
     assert.equal(init.method, 'GET');
     assert.equal(init.redirect, 'error');
-    assert.equal(init.headers.authorization, responses.length === 4 ? undefined : `Bearer ${key}`);
+    assert.equal(init.headers.authorization, `Bearer ${key}`);
     const reply = responses.shift();
     if (reply instanceof Error) throw reply;
     return reply;
   } });
   assert.equal((await reads.diagnose()).code, 'MISSING_CREDENTIAL');
+  assert.equal(calls,0);
   assert.equal((await reads.diagnose(key)).code, 'AUTH');
   assert.equal((await reads.diagnose(key)).code, 'ENOTFOUND');
   const good = await reads.diagnose(key);

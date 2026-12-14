@@ -154,6 +154,12 @@ test('parallel handshake rejections retain only their own status and safe reason
   }));
 });
 
+test('strict environment mode rejects a missing proxy before creating a probe wire', () => {
+  assert.throws(() => createProbeWire({
+    baseURL: 'https://api.ai-pixel.online/v1', proxyMode: 'environment', env: {}, key: 'sk-local-test', model: 'local-test',
+  }), { code: 'PROXY_NOT_CONFIGURED' });
+});
+
 test('local DNS failure is sanitized without any outbound lookup or retry', async t => {
   const { default: dns } = await import('node:dns');
   const lookup = t.mock.method(dns, 'lookup', (_, options, callback) => {

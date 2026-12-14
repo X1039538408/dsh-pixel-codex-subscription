@@ -35,7 +35,13 @@ function validKey(value) {
 }
 
 export function credentialAccess(credentials) {
+  const validate = raw => {
+    const key = validKey(raw);
+    if (!key) throw new ReadError('INVALID_KEY', '请输入有效的 Pixel sk- 密钥。');
+    return key;
+  };
   return {
+    validate,
     async read() {
       for (const ref of [PRIVATE_REF, NATIVE_REF]) {
         const key = validKey((await credentials.resolve(ref))?.value);
@@ -43,9 +49,7 @@ export function credentialAccess(credentials) {
       }
     },
     async write(raw) {
-      const key = validKey(raw);
-      if (!key) throw new ReadError('INVALID_KEY', '请输入有效的 Pixel sk- 密钥。');
-      await credentials.set(PRIVATE_REF, key);
+      await credentials.set(PRIVATE_REF, validate(raw));
     },
   };
 }
@@ -142,6 +146,22 @@ const failure = (code, message) => ({ ok: false, code, message });
 const reply = value => ({ ok: true, value });
 
 export function createRpcHandler({ label = modelName, pricing = createPricing(), probe, keys, status, setModels, setIdle, setRecovery, reads, management, manage, diagnostics, onKeySaved = () => {} }) {
+  let keyWrites=Promise.resolve();
+  function saveKey(raw,signal) {
+    const operation=keyWrites.then(async()=>{
+      const key=keys.validate(raw);
+      const directory=await management.verify(key,signal);
+      signal?.throwIfAborted();
+      await keys.write(key);
+      onKeySaved();
+      management.accept(key,directory);
+      let current;
+      try { current=await status(); } catch { /* The verified save remains successful; the client can retry status. */ }
+      return {ok:true,...(current && {status:current}),directory};
+    });
+    keyWrites=operation.catch(()=>{});
+    return operation;
+  }
   return async (method, payload, signal, peer) => {
     if (peer?.principal?.kind !== 'owner') return reply(failure('ACCESS_DENIED', '仅 DSH 所有者可访问 Pixel 配置。'));
     if (method !== 'settings' || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -162,10 +182,7 @@ export function createRpcHandler({ label = modelName, pricing = createPricing(),
           if (!IDLE_MINUTES.includes(payload.minutes)) return reply(failure('INVALID_TIMEOUT', '请选择支持的超时档位。'));
           await setIdle(payload.minutes);
           return reply({ ok: true, status: await status() });
-        case 'setKey':
-          await keys.write(payload.key);
-          onKeySaved();
-          return reply({ ok: true, status: await status() });
+        case 'setKey': return reply(await saveKey(payload.key,signal));
         case 'pricing': return reply({ ok: true, ...await pricing({ force: payload.force === true }) });
         case 'discoverModels': return reply({ ok: true, ...await management.refresh(signal) });
         case 'manageModels':
@@ -283,6 +300,7 @@ export function apply(ctx, input) {
   const scope = new AsyncLocalStorage();
   const readTracker = () => scope.getStore();
   const keys = credentialAccess(ctx.credentials);
+  let config = initial;
   const diagnostics = { recent, health: () => recovery.health(), idle: () => config.streamIdleTimeoutMinutes, fetch: transport.fetch, logCredential: logCredential(ctx.credentials) };
   ctx.on('credentials/reference-updated', ref => {
     if (ref === PRIVATE_REF || ref === NATIVE_REF) { recent.clear(); observe.reset(); probe.reset(); recovery.reset(); management.reset(); }
@@ -290,11 +308,10 @@ export function apply(ctx, input) {
   const reads = createReadOnlyService({ baseURL: initial.baseURL, fetch: transport.fetch });
   const entries = new Map();
   const occupied = new Set();
-  let config = initial;
   let backup;
   const recovery = createRecovery({ baseURL: initial.baseURL, policy: () => config.recovery,
     alternate(url, init) {
-      backup ??= createTransport(initial.baseURL === 'https://cn.ai-pixel.online/v1' ? 'environment' : 'direct');
+      backup ??= createTransport(initial.proxyMode);
       return backup.fetch(url, init);
     },
   });
@@ -426,16 +443,17 @@ export function apply(ctx, input) {
     }
   }, async status() {
     const state=modelStatus(config);
+    const configured=Boolean(await keys.read());
     const last=recent.get();
     const affected=last?.limitHint && state.models.find(row=>row.custom && row.id===last.model && PROVIDERS[row.group]===last.provider);
     if (affected && last.limitHint<affected.maxTokens) affected.limitHint=last.limitHint;
     return {
       recovery: config.recovery,
       streamIdleTimeoutMinutes: config.streamIdleTimeoutMinutes,
-      configured: Boolean(await keys.read()),
+      configured,
       endpoint: { baseURL: initial.baseURL, proxyMode: initial.proxyMode },
       logTokenConfigured: Boolean(await diagnostics.logCredential.read()),
-      ...state, publicPricing: true,
+      ...state, ...(configured ? {} : {models: []}), publicPricing: true,
       groups: Object.fromEntries(GROUPS.map(group => [group, {
         provider: PROVIDERS[group], registered: entries.get(group)?.active === true, canConfigure: entries.has(group) && !occupied.has(group),
       }])),

@@ -166,7 +166,7 @@ test('diagnostics show endpoint, exact matched room and copyable safe summary', 
     }
   });
   assert.deepEqual(calls, [request({ action: 'status' })]);
-  assert.match(text(), /https:\/\/cn\.ai-pixel\.online\/v1 · 直连/);
+  assert.match(text(), /https:\/\/cn\.ai-pixel\.online\/v1 · 强制直连/);
   assert.equal(button(root, '查询命中房间').props.disabled, true);
   await act(async () => { await button(root, '诊断连接').props.onClick(); });
   assert.match(text(), /连接被重置/);
@@ -177,6 +177,15 @@ test('diagnostics show endpoint, exact matched room and copyable safe summary', 
   assert.match(text(), /命中房间：room-1326/);
   assert.match(root.findByType('textarea').props.value, /连接被重置[\s\S]*pixel-request-fixture[\s\S]*room-1326/);
 });
+test('proxy mode summaries distinguish system, direct and strict environment', async t => {
+  for (const [proxyMode, label] of [['system', '跟随系统代理'], ['direct', '强制直连'], ['environment', '环境代理（严格）']]) {
+    const { text } = await mount(t, action => action.action === 'status'
+      ? { ok: true, status: { ...status().status, endpoint: { baseURL: 'https://cn.ai-pixel.online/v1', proxyMode } } }
+      : assert.fail(action.action));
+    assert.ok(text().includes(`https://cn.ai-pixel.online/v1 · ${label}`), proxyMode);
+  }
+});
+
 const button = (root, label) => root.findByType('section').findAllByType('button').find((node) => node.children.includes(label));
 const submit = (root) => root.findByType('form').props.onSubmit({ preventDefault() {} });
 
@@ -304,6 +313,75 @@ const change = (root, label, value) => act(async () => {
   field(root, label).props.onChange({ currentTarget: { value, checked: value } });
 });
 const payload = calls => structuredClone(calls.at(-1)[2]);
+test('first key verifies before save and offers built-in IDs only for explicit addition', async t => {
+  let finish, saving;
+  const initial = managed([]);
+  initial.status.configured = false;
+  const {root, calls, text} = await mount(t, ({action}) => {
+    if (action === 'setKey') return new Promise(resolve => { finish = resolve; });
+    if (action === 'manageModels') return managed([models[0]], 'v2');
+    return finish ? managed([]) : initial;
+  });
+  assert.doesNotMatch(text(), /模型选项|检查模型|搜索模型|全选当前结果|GPT-5|获取最新模型/);
+  await typeKey(root, 'fixture-key');
+  act(() => { saving = submit(root); });
+  assert.match(text(), /正在验证密钥/);
+  assert.equal(button(root, '验证中…').props.disabled, true);
+  await act(async () => {
+    finish({ok:true,status:{...initial.status,configured:true},directory:{snapshot:'first', at:directory.at, offline:false,
+      candidates:[{...candidate, id:'gpt-5', name:'GPT-5', apis:['openai-responses']}]}});
+    await saving;
+  });
+  assert.match(text(), /GPT-5 · 待添加/);
+  assert.doesNotMatch(text(), /fixture-key/);
+  assert.deepEqual(calls.map(c => c[2].action), ['status','setKey']);
+  await click(root, '添加');
+  await click(root, '确认添加');
+  assert.equal(payload(calls).snapshot, 'first');
+  assert.equal(payload(calls).models[0].id, 'gpt-5');
+});
+
+test('empty verified directory replaces old candidates but keeps manual refresh', async t => {
+  const {root,text} = await mount(t, ({action}) => action === 'setKey'
+    ? {ok:true,directory:{snapshot:'empty',at:directory.at,offline:false,candidates:[]}}
+    : action === 'discoverModels' ? directory : managed([]));
+  await click(root,'获取最新模型');
+  assert.match(text(), /Nova/);
+  await typeKey(root,'replacement');
+  await act(async () => { await submit(root); });
+  assert.match(text(), /待添加 0 个/);
+  assert.doesNotMatch(text(), /Nova|全选当前结果|搜索模型/);
+  assert.equal(button(root,'获取最新模型').props.disabled,false);
+});
+
+test('rejected replacement keeps previous catalog and selection without echoing host errors', async t => {
+  const {root,text,calls} = await mount(t, ({action}) => action === 'setKey'
+    ? {ok:false,code:'AUTH',message:'raw-host-error',directory:{candidates:[]}}
+    : action === 'discoverModels' ? directory : managed([]));
+  await click(root,'获取最新模型');
+  await change(root,'选择 nova',true);
+  await typeKey(root,'replacement');
+  await act(async () => { await submit(root); });
+  assert.equal(field(root,'选择 nova').props.checked,true);
+  assert.doesNotMatch(text(), /raw-host-error/);
+  assert.doesNotMatch(root.findByProps({role:'alert'}).children.join(''), /replacement/);
+  assert.equal(payload(calls).action,'setKey');
+});
+
+test('directory validation failures explain recovery and keep the password draft', async t => {
+  const {root}=await mount(t,({action})=>action==='setKey'
+    ? {ok:false,code:'NETWORK',message:'secret upstream details'} : status(false,[]));
+  await typeKey(root,'sk-fixture-retry');
+  await act(async()=>{await submit(root);});
+  assert.match(root.findByProps({role:'alert'}).children.join(''),/连接 Pixel 模型目录失败/);
+  assert.equal(root.findByProps({type:'password'}).props.value,'sk-fixture-retry');
+  assert.doesNotMatch(root.findByProps({role:'alert'}).children.join(''),/secret upstream details|sk-fixture-retry/);
+});
+
+test('legacy empty status offers neither model selection nor checks', async t => {
+  const {text} = await mount(t, () => status(false, []));
+  assert.doesNotMatch(text(), /模型选项|检查模型/);
+});
 const probeStatus = () => ({ ok: true, status: { ...managed().status, endpoint: { baseURL: 'https://cn.ai-pixel.online/v1' } } });
 const toggleProbe = (root, open) => act(async () => { field(root, '深度连接测试').props.onToggle({ currentTarget: { open } }); });
 const preview = { ok: true, model: 'gpt-5-mini', route: 'cn', ticket: 'hidden-ticket' };

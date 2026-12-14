@@ -7,7 +7,7 @@ import { cacheUsage } from './metrics.js';
 const digest = key => createHash('sha256').update(key).digest('hex');
 const fail = () => { throw new ReadError('PROBE_UNAVAILABLE', '请确认已启用 GPT、配置有效 Key 且实验未在运行，再重新预览。'); };
 const fatal = new Set(['AUTH','QUOTA','ACCESS','RATE_LIMIT','CHANGED','CANCELLED']);
-const codes = new Set([...fatal,'DNS','TCP','TLS','UPGRADE','CLIENT','PROTOCOL','DISCONNECTED','TRANSPORT','INCOMPLETE','TIMEOUT','HTTP','UPSTREAM']);
+const codes = new Set([...fatal,'DNS','TCP','TLS','UPGRADE','CLIENT','PROTOCOL','DISCONNECTED','TRANSPORT','INCOMPLETE','TIMEOUT','HTTP','UPSTREAM','PROXY_NOT_CONFIGURED']);
 const safeCode = (error, signal) => signal.aborted ? (signal.reason?.name === 'TimeoutError' ? 'TIMEOUT' : 'CANCELLED') : codes.has(error?.code) ? error.code : 'TRANSPORT';
 const elapsed = start => Math.round(performance.now() - start);
 
@@ -47,10 +47,17 @@ export function createProbe({ keys, config, diagnostics, observe, createWire }) 
     completion = (async () => {
       const key = await keys.read();
       if (!key || signal.aborted || cfg !== config()) fail();
-      const wire = createWire({baseURL:cfg.baseURL, proxyMode:cfg.proxyMode, key, observe});
       const result = {route:cfg.baseURL === 'https://cn.ai-pixel.online/v1' ? 'cn' : 'api', proxyMode:cfg.proxyMode};
-      try { await connect(wire, signal, result); return result; }
-      finally { await wire.close(); }
+      let wire;
+      try {
+        wire = createWire({baseURL:cfg.baseURL, proxyMode:cfg.proxyMode, key, observe});
+        await connect(wire, signal, result);
+        return result;
+      } catch (e) {
+        result.handshake = 'failed'; result.reason = safeCode(e,signal);
+        if (Number.isInteger(e?.httpStatus) && e.httpStatus >= 100 && e.httpStatus <= 599) result.httpStatus = e.httpStatus;
+        return result;
+      } finally { await wire?.close(); }
     })().finally(() => { controller = undefined; });
     return completion;
   }

@@ -5,6 +5,7 @@ import { validateCustom } from './dynamic.js';
 
 export const HOSTS = Object.freeze(['cn.ai-pixel.online', 'api.ai-pixel.online']);
 export const DEFAULT_BASE = 'https://cn.ai-pixel.online/v1';
+const PROXY_MODES = Object.freeze(['system', 'direct', 'environment']);
 export const PRIVATE_REF = 'PIXEL_CODEX_SUBSCRIPTION_API_KEY';
 export const NATIVE_REF = 'PIXEL_API_KEY';
 
@@ -46,10 +47,10 @@ export const Config = z.object({
   hiddenModels: z.array(z.string()).default([]).volatile(),
   modelLimits: z.array(z.object({id:z.string(),contextWindow:z.number(),maxTokens:z.number()})).default([]).volatile(),
   baseURL: z.string(),
-  proxyMode: z.union(['direct', 'environment'].map(value => z.const(value))).default('direct'),
+  proxyMode: z.union(PROXY_MODES.map(value => z.const(value))).default('system'),
   verbosity: z.union(['low', 'medium', 'high'].map(value => z.const(value))).default('low'),
-  enabledModels: z.array(z.string()).default([...DEFAULT_MODELS.enabledModels]).volatile(),
-  enabledApiModels: z.array(z.string()).default([...DEFAULT_MODELS.enabledApiModels]).volatile(),
+  enabledModels: z.array(z.string()).default([]).volatile(),
+  enabledApiModels: z.array(z.string()).default([]).volatile(),
 });
 
 export function normalizeConfig(input = {}, { loopback = false } = {}) {
@@ -57,7 +58,7 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
     const raw = input[name];
     return (typeof raw?.get === 'function' ? raw.get() : raw) ?? fallback;
   };
-  const proxyMode = read('proxyMode', 'direct');
+  const proxyMode = read('proxyMode', 'system');
   const configuredBase = read('baseURL', proxyMode === 'environment' ? 'https://api.ai-pixel.online/v1' : DEFAULT_BASE);
   const url = new URL(configuredBase);
   const approved = url.protocol === 'https:' && !url.port && HOSTS.includes(url.hostname);
@@ -66,7 +67,7 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
     throw new Error('Pixel base URL must point to an approved Pixel host and the /v1 API root');
   }
   const verbosity = read('verbosity', 'low');
-  if (!['direct', 'environment'].includes(proxyMode) || !['low', 'medium', 'high'].includes(verbosity)) throw new Error('Invalid Pixel transport configuration');
+  if (!PROXY_MODES.includes(proxyMode) || !['low', 'medium', 'high'].includes(verbosity)) throw new Error('Invalid Pixel transport configuration');
   const custom = read('customModels', []);
   const hidden = read('hiddenModels', []);
   if (!Array.isArray(custom) || custom.length > 512 || !Array.isArray(hidden)) throw new Error('Invalid Pixel model configuration');
@@ -92,16 +93,56 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
     modelLimits: Object.freeze(modelLimits),
     customModels: Object.freeze(customModels), hiddenModels: Object.freeze([...hidden]),
     baseURL: `${url.origin}/v1`, proxyMode, verbosity,
-    enabledModels: Object.freeze(validateModels('codex', read('enabledModels', DEFAULT_MODELS.enabledModels))),
-    enabledApiModels: Object.freeze(validateModels('api', read('enabledApiModels', DEFAULT_MODELS.enabledApiModels))),
+    enabledModels: Object.freeze(validateModels('codex', read('enabledModels', []))),
+    enabledApiModels: Object.freeze(validateModels('api', read('enabledApiModels', []))),
   });
 }
 
-export function createTransport(proxyMode) {
-  const limits = { headersTimeout: NETWORK_GUARD_MS, bodyTimeout: NETWORK_GUARD_MS };
-  const dispatcher = proxyMode === 'environment' ? new EnvHttpProxyAgent(limits) : new Agent(limits);
+function proxyEnvironment(env) {
   return {
-    fetch: (input, init) => undiciFetch(input, { ...init, dispatcher }),
+    httpProxy: env.http_proxy ?? env.HTTP_PROXY ?? '',
+    httpsProxy: env.https_proxy ?? env.HTTPS_PROXY ?? '',
+    noProxy: env.no_proxy ?? env.NO_PROXY ?? '',
+  };
+}
+
+function hasApplicableProxy(url, env) {
+  const { protocol } = url instanceof URL ? url : new URL(url);
+  const { httpProxy, httpsProxy } = proxyEnvironment(env);
+  return protocol === 'http:' ? Boolean(httpProxy)
+    : protocol === 'https:' ? Boolean(httpsProxy || httpProxy) : false;
+}
+
+function missingProxyError() {
+  return Object.assign(new Error('Pixel environment proxy is not configured'), { code: 'PROXY_NOT_CONFIGURED' });
+}
+
+function createDispatcher(proxyMode, env, options = {}) {
+  const limits = { headersTimeout: NETWORK_GUARD_MS, bodyTimeout: NETWORK_GUARD_MS, ...options };
+  if (!PROXY_MODES.includes(proxyMode)) throw new Error('Invalid Pixel transport configuration');
+  if (proxyMode === 'direct') return new Agent(limits);
+  return new EnvHttpProxyAgent({ ...limits, ...proxyEnvironment(env) });
+}
+
+export function createTransport(proxyMode, env = process.env) {
+  const dispatcher = createDispatcher(proxyMode, env);
+  return {
+    fetch(input, init) {
+      if (proxyMode === 'environment') {
+        try {
+          const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url);
+          if (!hasApplicableProxy(url, env)) return Promise.reject(missingProxyError());
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
+      return undiciFetch(input, { ...init, dispatcher });
+    },
     close: () => dispatcher?.destroy(),
   };
+}
+
+export function createProxyDispatcher(proxyMode, baseURL, env = process.env, options) {
+  if (proxyMode === 'environment' && !hasApplicableProxy(new URL(baseURL), env)) throw missingProxyError();
+  return createDispatcher(proxyMode, env, options);
 }

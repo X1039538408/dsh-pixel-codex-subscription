@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Agent, EnvHttpProxyAgent, fetch, WebSocket } from 'undici';
+import { fetch, WebSocket } from 'undici';
+import { createProxyDispatcher } from './config.js';
 import { pixelRequestId } from './diagnostics.js';
 
 const failure = code => Object.assign(new Error(code), { code });
@@ -22,6 +23,7 @@ function networkCode(error) {
     if (['ENOTFOUND','EAI_AGAIN','EAI_FAIL','ENODATA'].includes(code)) return 'DNS';
     if (['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','EPIPE','UND_ERR_CONNECT_TIMEOUT'].includes(code)) return 'TCP';
     if (/^(?:ERR_TLS_|ERR_SSL_|CERT_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_|UNABLE_TO_GET_ISSUER_|EPROTO$)/.test(code)) return 'TLS';
+    if (code === 'PROXY_NOT_CONFIGURED') return code;
     if (['ERR_INVALID_URL','ERR_INVALID_ARG_TYPE','UND_ERR_INVALID_ARG'].includes(code)) return 'CLIENT';
   }
   return 'TRANSPORT';
@@ -112,7 +114,7 @@ function once(agent, hooks = {}) {
   } };
 }
 
-export function createProbeWire({ baseURL, proxyMode, key, model, observe }) {
+export function createProbeWire({ baseURL, proxyMode = 'direct', key, model, observe, env = process.env }) {
   const url = `${baseURL.replace(/\/$/, '')}/responses`;
   // Each transport is a separate measurement group, even within a single probe run.
   function group(websocket) {
@@ -126,8 +128,7 @@ export function createProbeWire({ baseURL, proxyMode, key, model, observe }) {
     return { headers, body };
   }
   const httpGroup = group(false), wsGroup = group(true);
-  const Pool = proxyMode === 'environment' ? EnvHttpProxyAgent : Agent;
-  const agent = new Pool({ connections: 1, pipelining: 1 });
+  const agent = createProxyDispatcher(proxyMode, baseURL, env, { connections: 1, pipelining: 1 });
   let ws, socket, attempted = false, used = false, busy = false, closed = false, interrupt;
 
   async function sse(signal, charge) {

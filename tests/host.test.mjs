@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { apply, CHANNEL, Config, createRpcHandler, credentialAccess } from '../src/index.js';
 import { NATIVE_REF, PRIVATE_REF, normalizeConfig, validateRecovery } from '../src/config.js';
-import { createReadOnlyService, describeAvailability, describeBalance } from '../src/read-only.js';
+import { createReadOnlyService, describeAvailability, describeBalance, ReadError } from '../src/read-only.js';
 
 const owner = { principal: { kind: 'owner' } };
 const guest = { principal: { kind: 'guest' } };
@@ -19,10 +19,10 @@ function credentials(initial = []) {
   };
 }
 
-function host(initial, collisions = []) {
+function host(initial, collisions = [], initialCredentials = [[NATIVE_REF, SYNTHETIC]]) {
   const routes = new Map([['pixel-codex', { existing: true }], ...collisions.map(id => [id, { existing: true }])]);
   const events = new Map();
-  const keyStore = credentials([[NATIVE_REF, SYNTHETIC]]);
+  const keyStore = credentials(initialCredentials);
   const cleanup = [];
   const raw = { ...initial };
   const fiber = { entry: { options: { id: 'pixel-codex-subscription' } } };
@@ -67,6 +67,16 @@ function host(initial, collisions = []) {
   return { keyStore, routes, raw, invoke: async (command, peer = owner) => (await rpc('settings', command, signal, peer)).value,
     close: () => Promise.all(cleanup.map(fn => fn?.())) };
 }
+
+test('status hides every model until a credential exists without changing stored choices', async t => {
+  const f = host({ enabledModels: ['gpt-6-luna'], enabledApiModels: ['kimi-k3.1-pro'] }, [], []);
+  t.after(f.close);
+  const result = await f.invoke({ action: 'status' });
+  assert.equal(result.status.configured, false);
+  assert.deepEqual(result.status.models, []);
+  assert.deepEqual(f.raw.enabledModels, ['gpt-6-luna']);
+  assert.deepEqual(f.raw.enabledApiModels, ['kimi-k3.1-pro']);
+});
 
 const defaultRecovery = { enabled: true, mode: 'conservative', maxRetries: 2, failover: true, threshold: 3, cooldownMinutes: 5 };
 const customRecovery = { enabled: false, mode: 'aggressive', maxRetries: 3, failover: false, threshold: 5, cooldownMinutes: 30 };
@@ -124,7 +134,7 @@ test('recovery RPC refreshes status in place and persists across reloads', async
 });
 
 test('idle preference persists for owner only and refreshes both adapters in place', async t => {
-  const h = host({});
+  const h = host({ enabledModels: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], enabledApiModels: ['kimi-k3.1-pro', 'deepseek-v4.1-flash-1017'] });
   t.after(h.close);
   const action = 'setStreamIdleTimeout';
   assert.equal((await h.invoke({action:'status'})).status.streamIdleTimeoutMinutes,10);
@@ -148,7 +158,7 @@ test('normalizes DSH Config without accepting arbitrary destinations or model ID
   for (const baseURL of ['https://cn.ai-pixel.online.evil.test/v1', 'https://cn.ai-pixel.online@evil.test/v1', 'https://cn.ai-pixel.online:8443/v1', 'https://cn.ai-pixel.online/v1?x=y', 'https://cn.ai-pixel.online/v1/messages', 'http://127.0.0.1:98/v1']) {
     assert.throws(() => normalizeConfig({ baseURL }));
   }
-  assert.throws(() => normalizeConfig({ enabledModels: [] }));
+  assert.throws(() => normalizeConfig({ enabledModels: ['not-a-model'] }));
   assert.throws(() => normalizeConfig({ enabledApiModels: ['mismatch'] }));
 });
 
@@ -156,6 +166,11 @@ test('fall back only to the explicit shared Pixel ref; new Key cannot change nat
   const store = credentials([[NATIVE_REF, SYNTHETIC]]);
   const access = credentialAccess(store);
   assert.equal(await access.read(), SYNTHETIC);
+  store.calls.length=0;
+  assert.equal(access.validate('  sk-new-fixture  '),'sk-new-fixture');
+  assert.deepEqual(store.calls,[]);
+  assert.throws(()=>access.validate('not-a-key'),{code:'INVALID_KEY'});
+  assert.deepEqual(store.calls,[]);
   await assert.rejects(() => access.write('nap-fixture'), { code: 'INVALID_KEY' });
   await access.write('  sk-new-fixture  ');
   assert.equal(store.values.get(NATIVE_REF), SYNTHETIC);
@@ -163,16 +178,36 @@ test('fall back only to the explicit shared Pixel ref; new Key cannot change nat
   assert.equal(await access.read(), 'sk-new-fixture');
 });
 
-test('requires owner before reading or changing settings and never echoes secret errors', async () => {
-  let attempts = 0;
-  const handler = createRpcHandler({ keys: { write: async () => { attempts++; throw new Error(SYNTHETIC); } } });
-  const command = { action: 'setKey', key: SYNTHETIC };
-  assert.equal((await handler('settings', command, signal, guest)).value.code, 'ACCESS_DENIED');
-  assert.equal((await handler('settings', command, signal)).value.code, 'ACCESS_DENIED');
-  assert.equal(attempts, 0);
-  const response = await handler('settings', command, signal, owner);
-  assert.equal(response.value.code, 'OPERATION_FAILED');
-  assert.equal(JSON.stringify(response).includes(SYNTHETIC), false);
+test('new key is saved only after a fresh authenticated directory succeeds', async () => {
+  let stored='sk-old-fixture'; const calls=[];
+  const directory={snapshot:'opaque-snapshot',at:1,candidates:[],offline:false};
+  const handler=createRpcHandler({
+    keys:{validate(raw){calls.push('validate');if(raw!=='sk-new-fixture')throw new ReadError('INVALID_KEY','请输入有效的 Pixel sk- 密钥。');return raw;},async write(key){calls.push('write');stored=key;}},
+    management:{async verify(key){calls.push('verify');assert.equal(key,'sk-new-fixture');return directory;},accept(key,value){calls.push('accept');assert.equal(value,directory);}},
+    async status(){calls.push('status');return {configured:true,models:[]};},onKeySaved(){calls.push('reset');},
+  });
+  const response=await handler('settings',{action:'setKey',key:'sk-new-fixture'},signal,owner);
+  assert.equal(response.value.ok,true);
+  assert.deepEqual(calls,['validate','verify','write','reset','accept','status']);
+  assert.equal(stored,'sk-new-fixture');
+  assert.deepEqual(response.value.directory,directory);
+  assert.doesNotMatch(JSON.stringify(response),/sk-new-fixture/);
+});
+
+test('invalid key or rejected directory keeps previous credential and never echoes secrets',async()=>{
+  let stored='sk-old-fixture'; const calls=[];
+  const handler=createRpcHandler({
+    keys:{validate(raw){if(raw==='sk-invalid')throw new ReadError('INVALID_KEY','请输入有效的 Pixel sk- 密钥。');return raw;},async write(key){calls.push('write');stored=key;}},
+    management:{async verify(key){calls.push(key);throw new ReadError('AUTH','Pixel 拒绝当前 Key 访问该接口。');}},
+  });
+  const invalid=await handler('settings',{action:'setKey',key:'sk-invalid'},signal,owner);
+  assert.equal(invalid.value.code,'INVALID_KEY');
+  const rejected=await handler('settings',{action:'setKey',key:'sk-rejected'},signal,owner);
+  assert.equal(rejected.value.code,'AUTH');
+  assert.equal(stored,'sk-old-fixture');
+  assert.deepEqual(calls,['sk-rejected']);
+  assert.doesNotMatch(JSON.stringify([invalid,rejected]),/sk-(?:invalid|rejected)/);
+  assert.equal((await handler('settings',{action:'setKey',key:'sk-rejected'},signal,guest)).value.code,'ACCESS_DENIED');
 });
 
 test('live registry hides all rows without orphaning prepared or historical calls, restores after reload', async t => {
@@ -194,21 +229,21 @@ test('live registry hides all rows without orphaning prepared or historical call
   const again = host(JSON.parse(JSON.stringify(f.raw))); t.after(again.close);
   const saved = (await again.invoke({action:'status'})).status;
   assert.equal(saved.models.some(m=>m.enabled),false);
-  const show=await again.invoke({action:'manageModels',revision:saved.revision,op:'show',ids:[row.id,'gpt-6.2-sol']});
+  const show=await again.invoke({action:'manageModels',revision:saved.revision,op:'show',ids:[row.id,'gpt-6-luna']});
   assert.equal(show.ok,true);
   assert.deepEqual((await again.routes.get(provider).listModels(provider)).map(m=>m.id),[row.id]);
-  assert.deepEqual((await again.routes.get('pixel-codex-subscription').listModels('pixel-codex-subscription')).map(m=>m.id),['gpt-6.2-sol']);
+  assert.deepEqual((await again.routes.get('pixel-codex-subscription').listModels('pixel-codex-subscription')).map(m=>m.id),['gpt-6-luna']);
 });
 
 test('independent routes, empty API can re-enable, native Pixel never changes', async () => {
-  const fixture = host({});
+  const fixture = host({ enabledModels: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6-luna'], enabledApiModels: ['kimi-k3.1-pro', 'deepseek-v4.1-flash-1017'] });
   try {
     const codex = fixture.routes.get('pixel-codex-subscription');
     const native = fixture.routes.get('pixel-codex');
     const api = fixture.routes.get('pixel-api');
     assert.equal((await codex.listModels('pixel-codex-subscription')).length, 4);
     assert.equal((await api.listModels('pixel-api')).length, 2);
-    assert.equal((await fixture.invoke({ action: 'setModels', group: 'codex', enabled: [] })).code, 'INVALID_MODELS');
+    assert.equal((await fixture.invoke({ action: 'setModels', group: 'codex', enabled: [] })).ok, true);
     const empty = await fixture.invoke({ action: 'setModels', group: 'api', enabled: [] });
     assert.equal(empty.status.groups.api.registered, false);
     assert.equal(empty.status.groups.api.canConfigure, true);
@@ -217,13 +252,13 @@ test('independent routes, empty API can re-enable, native Pixel never changes', 
     assert.equal(selected.status.groups.api.registered, true);
     assert.deepEqual((await api.listModels('pixel-api')).map(model => model.id), ['kimi-k3.1-pro']);
     assert.equal(fixture.routes.get('pixel-codex'), native);
-    assert.equal(fixture.routes.get('pixel-codex-subscription'), codex);
+    assert.equal(fixture.routes.get('pixel-codex-subscription'), undefined);
     assert.equal(JSON.stringify(selected).includes(SYNTHETIC), false);
   } finally { await fixture.close(); }
 });
 
 test('a foreign pixel-api route does not prevent or shadow Codex registration', async () => {
-  const fixture = host({}, ['pixel-api']);
+  const fixture = host({ enabledModels: ['gpt-6-luna'] }, ['pixel-api']);
   try {
     const result = await fixture.invoke({ action: 'status' });
     assert.equal(result.status.groups.api.canConfigure, false);

@@ -14,9 +14,11 @@ const invalid = () => { throw new ReadError('INVALID_MODEL', '模型或参数不
 const stale = () => { throw new ReadError('STALE_DIRECTORY', '请重新获取最新模型。'); };
 export function modelStatus(config) {
   const hidden = new Set(config.hiddenModels);
-  const models = [...CATALOG, ...config.customModels.map(toCatalog)].map((row, index) => {
+  const selected = new Set([...config.enabledModels, ...config.enabledApiModels]);
+  const builtins = CATALOG.filter(row => selected.has(row.id));
+  const models = [...builtins, ...config.customModels.map(toCatalog)].map((row, index) => {
     const {id,name,api,group,contextWindow,maxTokens,reasoning} = row;
-    const custom = index >= CATALOG.length;
+    const custom = index >= builtins.length;
     const enabled = !hidden.has(id) && (custom || config[MODEL_FIELD[group]].includes(id));
     const limits=custom && savedLimits(config,id);
     return {id,name,api,group,contextWindow,maxTokens,reasoning,vision:row.input.includes('image'),custom,enabled,...(limits && {limits})};
@@ -26,8 +28,34 @@ export function modelStatus(config) {
 
 export function createManagement({keys, reads, config, local}) {
   let directory, generation = 0;
+  const verified = new WeakMap();
   return {
     reset() { generation++; directory = undefined; },
+    async verify(key, signal) {
+      const start=++generation;
+      let body;
+      try { body=await reads.directory(key,signal); }
+      catch (error) { signal?.throwIfAborted(); if (generation!==start) stale(); throw error; }
+      if (generation!==start) stale();
+      if (!Array.isArray(body?.data)) throw new ReadError('UPSTREAM','Pixel 未返回模型列表。');
+      let candidates;
+      try {
+        if (!Array.isArray(body?.data)) throw new Error('invalid directory');
+        candidates=discover(body).filter(row=>!row.id.includes(key)&&!row.name.includes(key));
+      } catch { throw new ReadError('UPSTREAM','模型目录格式不正确。'); }
+      await enrich(candidates,reads,key,signal,local,body.data);
+      if (generation!==start) stale();
+      const result=Object.freeze({snapshot:randomUUID(),at:Date.now(),candidates,offline:false});
+      verified.set(result,{identity:hash(key),snapshot:result.snapshot,at:result.at,rows:new Map(candidates.map(row=>[row.id,row]))});
+      return result;
+    },
+    accept(key, result) {
+      const prepared=verified.get(result);
+      if (!prepared || prepared.identity!==hash(key)) stale();
+      verified.delete(result);
+      directory=prepared;
+      return result;
+    },
     async refresh(signal) {
       const start = ++generation;
       const key = await keys.read();
@@ -50,6 +78,7 @@ export function createManagement({keys, reads, config, local}) {
       catch { throw new ReadError('UPSTREAM','模型目录格式不正确。'); }
       await enrich(candidates, reads, key, signal, local, body.data);
       if (key !== await keys.read() || generation !== start) stale();
+      if (!directory || directory.identity!==hash(key)) directory=undefined;
       const snapshot = randomUUID(), at = Date.now();
       directory = {snapshot, at, identity:hash(key), rows:new Map(candidates.map(row => [row.id,row]))};
       return {snapshot,at,candidates};
@@ -87,6 +116,17 @@ export function createManagement({keys, reads, config, local}) {
           }
           patch.hiddenModels = [...hidden];
         } else if (op === 'add' || op === 'edit') {
+          const builtin = op==='add' && CATALOG.find(row=>row.id===id);
+          if (builtin) {
+            const offered=current.rows.get(id);
+            if (old || !offered?.apis.includes(builtin.api)) invalid();
+            const field=MODEL_FIELD[builtin.group];
+            const selected=new Set([...(patch[field]??cfg[field]),id]);
+            patch[field]=DEFAULT_MODELS[field].filter(value=>selected.has(value));
+            const restoredHidden=cfg.hiddenModels.filter(value=>value!==id);
+            if (restoredHidden.length!==cfg.hiddenModels.length) { hidden.delete(id); patch.hiddenModels=[...hidden]; }
+            continue;
+          }
           let row;
           try { row = validateCustom(item); } catch { invalid(); }
           if (op === 'edit') {
