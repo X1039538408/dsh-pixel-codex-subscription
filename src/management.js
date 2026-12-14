@@ -3,6 +3,7 @@ import { CATALOG, MODEL_FIELD, DEFAULT_MODELS } from './catalog.js';
 import { discover, toCatalog, validateCustom } from './dynamic.js';
 import { ReadError } from './read-only.js';
 import { enrich } from './enrich.js';
+import { effortInfo, validateEfforts } from './efforts.js';
 
 function savedLimits(config,id) {
   const row=config.modelLimits?.find(item=>item.id===id);
@@ -21,7 +22,8 @@ export function modelStatus(config) {
     const custom = index >= builtins.length;
     const enabled = !hidden.has(id) && (custom || config[MODEL_FIELD[group]].includes(id));
     const limits=custom && savedLimits(config,id);
-    return {id,name,api,group,contextWindow,maxTokens,reasoning,vision:row.input.includes('image'),custom,enabled,...(limits && {limits})};
+    return {id,name,api,group,contextWindow,maxTokens,reasoning,vision:row.input.includes('image'),custom,enabled,
+      ...effortInfo(row, config.modelEfforts), ...(limits && {limits})};
   });
   return {models, revision:hash(JSON.stringify(models))};
 }
@@ -103,7 +105,14 @@ export function createManagement({keys, reads, config, local}) {
         if (typeof id !== 'string' || changed.has(id)) invalid();
         changed.add(id);
         const old = known.get(id);
-        if (op === 'hide' || op === 'show') {
+        if (op === 'efforts') {
+          if (!old?.availableEfforts.length || item !== id || batch.length !== 1) invalid();
+          patch.modelEfforts = (cfg.modelEfforts ?? []).filter(entry => entry.id !== id);
+          if (command.efforts !== null) {
+            try { patch.modelEfforts.push({ id, efforts: validateEfforts(old, command.efforts) }); }
+            catch { invalid(); }
+          }
+        } else if (op === 'hide' || op === 'show') {
           if (!old || item !== id) invalid();
           if (op === 'hide') hidden.add(id);
           else {
@@ -145,6 +154,9 @@ export function createManagement({keys, reads, config, local}) {
           if (limits.contextWindow || limits.maxTokens) {
             const others=(patch.modelLimits ?? cfg.modelLimits).filter(value=>value.id!==id);
             patch.modelLimits=[...others,{id,contextWindow:limits.contextWindow??0,maxTokens:limits.maxTokens??0}];
+          }
+          if (old?.custom && !row.reasoning && cfg.modelEfforts?.some(entry => entry.id === id)) {
+            patch.modelEfforts = (patch.modelEfforts ?? cfg.modelEfforts).filter(entry => entry.id !== id);
           }
           custom.set(id,row);
         } else invalid();

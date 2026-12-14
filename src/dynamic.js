@@ -1,5 +1,5 @@
 import { modelName } from './model-name.js';
-import { CATALOG, extendedCodexEfforts, familyReference } from './catalog.js';
+import { CATALOG } from './catalog.js';
 
 const RESPONSES = 'openai-responses';
 const CHAT = 'openai-completions';
@@ -106,9 +106,6 @@ export function toCatalog(row) {
     model.compat = { maxTokensField: 'max_tokens', supportsDeveloperRole: false, supportsStore: false,
       supportsReasoningEffort: model.reasoning, supportsStrictMode: false, supportsOpenAIGrammarTools: false };
   } else if (model.api === RESPONSES) {
-    // Extend only known Pixel families; preserve the SDK's existing base levels and default.
-    if (model.reasoning && /^(?:openai\/)?gpt-6(?:\.\d+)?-[a-z]+$/i.test(model.id)
-      && familyReference(model.id)?.api === RESPONSES) model.thinkingLevelMap = extendedCodexEfforts;
     model.compat = { supportsMaxOutputTokens: true, supportsDeveloperRole: false, supportsStrictMode: false, supportsOpenAIGrammarTools: false,
       supportsAdditionalTools: false, supportsToolSearch: false, supportsMidConvoSystemMessages: false,
       supportsExplicitPromptCacheMode: false, supportsMidConvoEffort: false };

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG } from '../src/catalog.js';
+import { effortInfo } from '../src/efforts.js';
 import { APIS, discover, toCatalog, validateCustom } from '../src/dynamic.js';
 
 const responses = 'openai-responses', chat = 'openai-completions', messages = 'anthropic-messages';
@@ -70,13 +71,16 @@ test('validates only custom fields, rejects builtin overrides, arbitrary transpo
   ]) assert.throws(() => validateCustom({ ...custom, ...bad }));
 });
 
-test('extended efforts require reasoning, Responses and a matching Pixel GPT-6 family', () => {
+test('only confirmed model identities receive automatic efforts', () => {
   const row = { ...custom, id: 'gpt-6.3-astra', api: responses, reasoning: true };
   for (const id of ['gpt-6.4-astra', 'gpt-6-sol', 'openai/gpt-6.5-luna']) {
-    assert.deepEqual(toCatalog({ ...row, id }).thinkingLevelMap, { xhigh: 'xhigh', max: 'max' });
+    assert.deepEqual(effortInfo(toCatalog({ ...row, id })).efforts, []);
   }
-  for (const override of [{ api: chat }, { reasoning: false }, { id: 'gpt-6.3-unknown' }, { id: 'other/gpt-6.3-astra' }, { id: 'gpt-6.3-astra-mini' }]) {
-    assert.equal(toCatalog({ ...row, ...override }).thinkingLevelMap, undefined);
+  const supported = ['low', 'medium', 'high', 'xhigh', 'max'];
+  assert.deepEqual(effortInfo(toCatalog({ ...row, api: chat })).efforts, supported);
+  assert.deepEqual(effortInfo(toCatalog({ ...row, id: 'openai/gpt-6.3-astra' })).efforts, supported);
+  for (const override of [{ reasoning: false }, { id: 'gpt-6.3-unknown' }, { id: 'other/gpt-6.3-astra' }, { id: 'gpt-6.3-astra-mini' }]) {
+    assert.deepEqual(effortInfo(toCatalog({ ...row, ...override })).efforts, []);
   }
 });
 

@@ -123,7 +123,7 @@ export function createProbeWire({ baseURL, proxyMode = 'direct', key, model, obs
       originator: 'codex_cli_rs', 'user-agent': 'codex_cli_rs/0.167.0 (Windows 10.0.19045; x86_64) WindowsTerminal' };
     const body = JSON.stringify({ ...(websocket && { type: 'response.create' }), model, store: false,
       ...(!websocket && { stream: true }), prompt_cache_key: session, max_output_tokens: 64,
-      reasoning: { effort: 'none' }, instructions: 'Reply with only OK.',
+      instructions: 'Reply with only OK.',
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'OK' }] }] });
     return { headers, body };
   }

@@ -14,7 +14,11 @@ const codexCompat = Object.freeze({
   sessionAffinityFormat: 'openai',
 });
 export const extendedCodexEfforts = Object.freeze({ xhigh: 'xhigh', max: 'max' });
-const thinkingLevelMap = Object.freeze({ off: 'none', minimal: null, low: 'low', medium: 'medium', high: 'high', ...extendedCodexEfforts });
+
+// pi-ai treats null as unavailable. Missing keys would enable SDK defaults.
+export function requiresReasoning(id) {
+  return /^(?:openai\/)?gpt-(?:6\.3-astra|6\.2-(?:astra|sol))$/i.test(id);
+}
 
 function family(id) {
   const name = id.toLowerCase().split('/').at(-1);
@@ -29,6 +33,7 @@ export function familyReference(id) {
 const text = Object.freeze(['text']);
 const vision = Object.freeze(['text', 'image']);
 function codex(id, name, contextWindow) {
+  const thinkingLevelMap = Object.freeze({ off: requiresReasoning(id) ? null : 'none', minimal: null, low: 'low', medium: 'medium', high: 'high', ...extendedCodexEfforts });
   return Object.freeze({ id, name, group: 'codex', api: 'openai-responses', contextWindow, maxTokens: 128_000, reasoning: true, input: vision, thinkingLevelMap, compat: codexCompat });
 }
 

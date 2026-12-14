@@ -13,7 +13,7 @@ function encode(event) {
   const body = Buffer.from(JSON.stringify(event));
   return Buffer.concat([Buffer.from(body.length < 126 ? [129, body.length] : [129, 126, 0, body.length]), body]);
 }
-async function fixture(t, { http, upgrade, message, observe } = {}) {
+async function fixture(t, { http, upgrade, message, observe, model = 'local-test' } = {}) {
   const calls = [], handshakes = [], sockets = new Set();
   const server = createServer(async (req, res) => {
     const body = await Array.fromAsync(req);
@@ -46,13 +46,22 @@ async function fixture(t, { http, upgrade, message, observe } = {}) {
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const make = () => {
-    const wire = createProbeWire({ baseURL: `http://127.0.0.1:${server.address().port}/v1`, proxyMode: 'direct', key: 'sk-local-test', model: 'local-test', observe });
+    const wire = createProbeWire({ baseURL: `http://127.0.0.1:${server.address().port}/v1`, proxyMode: 'direct', key: 'sk-local-test', model, observe });
     t.after(() => wire.close());
     return wire;
   };
   t.after(() => { for (const socket of sockets) socket.destroy(); server.close(); });
   return { wire: make(), make, calls, handshakes };
 }
+
+test('both probe transports omit reasoning for Astra and Sol', async t => {
+  for (const model of ['gpt-6.3-astra', 'openai/gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol']) {
+    const { wire, calls } = await fixture(t, { model });
+    await wire.connect(signal());
+    for (const transport of ['ws', 'sse']) await wire.generate(transport, signal(), () => {});
+    assert.deepEqual(calls.map(call => Object.hasOwn(call.body, 'reasoning')), [false, false]);
+  }
+});
 
 test('single handshake, sequential WS generations, SSE parity, isolated groups and reuse observation', async t => {
   let charges = 0, observations = 0;
@@ -77,7 +86,7 @@ test('single handshake, sequential WS generations, SSE parity, isolated groups a
   assert.equal(type, 'response.create');
   assert.notEqual(body.prompt_cache_key, f.calls[2].body.prompt_cache_key);
   assert.equal('stream' in body, false);
-  assert.equal(body.max_output_tokens, 64); assert.deepEqual(body.reasoning, { effort: 'none' });
+  assert.equal(body.max_output_tokens, 64); assert.equal(Object.hasOwn(body, 'reasoning'), false);
   assert.deepEqual({ ...body, stream: true, prompt_cache_key: f.calls[2].body.prompt_cache_key }, f.calls[2].body);
   for (const call of f.calls) assert.equal(call.req.headers['session-id'], call.body.prompt_cache_key);
   assert.notEqual(f.calls[2].req.headers['session-id'], f.handshakes[0].headers['session-id']);

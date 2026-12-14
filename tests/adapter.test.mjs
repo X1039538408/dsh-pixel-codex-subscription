@@ -79,7 +79,7 @@ test('DSH PiAiAdapter isolates eight overlapping Responses transcripts and rever
   assert.equal(cacheKeys.size, 8);
 });
 
-test('saved reasoning Astra advertises and sends extended efforts without changing the default', async () => {
+test('Astra and Sol expose only supported levels and reject removed levels before sending', async () => {
   const model = 'gpt-6.3-astra';
   const row = { id: model, name: model, api: 'openai-responses', contextWindow: 272000, maxTokens: 128000, reasoning: true, vision: false };
   const config = normalizeConfig({ customModels: [row] });
@@ -91,14 +91,24 @@ test('saved reasoning Astra advertises and sends extended efforts without changi
   const profiles = new Map([[provider, profileFor(config, 'codex', fetch)]]);
   const adapter = createPixelAdapter(() => profiles, { read: async () => 'sk-test-only' });
   const prepared = await adapter.prepareCall(provider, model);
-  assert.deepEqual(prepared.model.reasoning.efforts.map(x => x.id), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-  // DSH 0.3 exposes the implicit off level; both versions send the same wire default.
-  assert.ok([undefined, 'off'].includes(prepared.model.reasoning.defaultEffort));
-  for (const reasoningEffort of [undefined, 'high', 'xhigh', 'max']) {
+  const levels = ['low', 'medium', 'high', 'xhigh', 'max'];
+  for (const id of [model, 'gpt-6.2-astra', 'gpt-6.2-sol']) {
+    const call = await adapter.prepareCall(provider, id);
+    assert.deepEqual(call.model.reasoning.efforts.map(x => x.id), levels);
+    assert.equal(call.model.reasoning.defaultEffort, undefined);
+    for (const reasoningEffort of ['off', 'minimal']) {
+      await assert.rejects(async () => {
+        const request = { provider, model: id, reasoningEffort, messages: [{ role: 'user', content: content('fixture') }] };
+        for await (const event of call.stream(request)) if (event.type === 'error') throw event.error;
+      }, { code: 'UNSUPPORTED_REASONING_EFFORT' });
+    }
+  }
+  assert.deepEqual(sent, []);
+  for (const reasoningEffort of [undefined, ...levels]) {
     const request = { provider, model, reasoningEffort, messages: [{ role: 'user', content: content('fixture') }], maxTokens: 8 };
     for await (const event of (reasoningEffort === 'max' ? adapter : prepared).stream(request)) assert.notEqual(event.type, 'error');
   }
-  assert.deepEqual(sent, ['none', 'high', 'xhigh', 'max']);
+  assert.deepEqual(sent, [undefined, ...levels]);
 });
 
 test('DSH sends Kimi default low and explicit off independently', async () => {

@@ -313,6 +313,59 @@ const change = (root, label, value) => act(async () => {
   field(root, label).props.onChange({ currentTarget: { value, checked: value } });
 });
 const payload = calls => structuredClone(calls.at(-1)[2]);
+
+test('built-in effort editor adds and removes levels, saves off alone or empty and resets by revision', async t => {
+  const builtin = { ...models[0], efforts: ['low', 'high'], availableEfforts: ['off', 'low', 'medium', 'high'], verifiedEfforts: true, customEfforts: false };
+  const unsupported = { ...models[2], efforts: [], availableEfforts: [] };
+  let revision = 1;
+  const { root, calls, text } = await mount(t, ({ action, efforts }) => {
+    if (action === 'status') return managed([builtin, unsupported]);
+    return managed([{ ...builtin, efforts: efforts ?? builtin.efforts, customEfforts: efforts !== null }, unsupported], `v${++revision}`);
+  });
+  assert.match(text(), /思考档位（默认）low、high/);
+  assert.match(text(), /不支持设置思考档位/);
+  const expected = (revision, efforts) => ({ action: 'manageModels', revision, op: 'efforts', ids: [builtin.id], efforts });
+  await click(root, '思考档位');
+  assert.equal(button(root, '保存档位').props.disabled, true);
+  assert.equal(field(root, '思考档位 low').props.checked, true);
+  await change(root, '思考档位 low', false);
+  await change(root, '思考档位 medium', true);
+  await click(root, '保存档位');
+  assert.deepEqual(payload(calls), expected('v1', ['medium', 'high']));
+  assert.match(text(), /思考档位（自定义）medium、high/);
+  await click(root, '思考档位');
+  await click(root, '清空');
+  await change(root, '思考档位 off', true);
+  await click(root, '保存档位');
+  assert.deepEqual(payload(calls), expected('v2', ['off']));
+  await click(root, '思考档位');
+  await click(root, '清空');
+  await click(root, '保存档位');
+  assert.deepEqual(payload(calls), expected('v3', []));
+  assert.match(text(), /思考档位（自定义）不指定/);
+  await click(root, '思考档位');
+  await click(root, '恢复默认');
+  assert.deepEqual(payload(calls), expected('v4', null));
+  assert.match(text(), /思考档位（默认）low、high/);
+});
+
+test('hidden custom model warns about unverified levels and keeps the draft after a stale save', async t => {
+  const model = { ...models[1], custom: true, efforts: ['low'], availableEfforts: ['low', 'high'], verifiedEfforts: false };
+  let revision = 0;
+  const { root, calls, text } = await mount(t, ({ action }) => action === 'status' ? managed([model], `v${++revision}`) : { ok: false, code: 'STALE_CONFIG' });
+  await click(root, '思考档位');
+  assert.match(text(), /档位尚未验证/);
+  await change(root, '思考档位 high', true);
+  await click(root, '保存档位');
+  await click(root, '重新读取配置');
+  assert.equal(field(root, '思考档位 high').props.checked, true);
+  await click(root, '保存档位');
+  assert.deepEqual(payload(calls), { action: 'manageModels', op: 'efforts', ids: [model.id], revision: 'v2', efforts: ['low', 'high'] });
+  await click(root, '取消');
+  assert.equal(calls.length, 4);
+  assert.match(text(), /思考档位（默认）low · 未验证/);
+});
+
 test('first key verifies before save and offers built-in IDs only for explicit addition', async t => {
   let finish, saving;
   const initial = managed([]);

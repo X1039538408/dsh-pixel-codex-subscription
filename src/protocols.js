@@ -5,6 +5,7 @@ import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
 import { CATALOG, DISPLAY, PROVIDERS } from './catalog.js';
 import { toCatalog } from './dynamic.js';
+import { withEfforts } from './efforts.js';
 import { normalizeConfig } from './config.js';
 import { pixelRequestId, safeHttpError, transportCode, suggestedAction } from './diagnostics.js';
 
@@ -178,8 +179,12 @@ function protocolAdapter(api, models, baseURL, verbosity, fetch, beginAttempt) {
     const userAgent = codex ? CODEX_USER_AGENT : attributionUserAgent(options.headers, apiKey);
     const builtin = CATALOG.some(row => row.id === catalogModel.id);
     const kimi = api === CHAT && builtin;
-    const kimiOff = kimi && options.headers?.[PIXEL_KIMI_OFF] === '1';
-    const reasoning = !catalogModel.reasoning ? undefined : kimiOff ? 'off' : (options.reasoning ?? (kimi ? 'low' : undefined));
+    const kimiOff = kimi && catalogModel.thinkingLevelMap.off !== null && options.headers?.[PIXEL_KIMI_OFF] === '1';
+    const requested = kimiOff ? 'off' : (options.reasoning ?? options.reasoningEffort);
+    if (requested !== undefined && catalogModel.reasoning && !catalogModel.thinkingLevelMap?.[requested]) {
+      throw new Error('Unsupported Pixel reasoning effort');
+    }
+    const reasoning = !catalogModel.reasoning ? undefined : (requested ?? (kimi && catalogModel.thinkingLevelMap.low ? 'low' : undefined));
     // Explicit allowlist: do not pass request-owned onPayload, transport, fetch, env,
     // identity, client, retry count, or arbitrary headers into the SDK.
     const sdkOptions = {
@@ -200,7 +205,7 @@ function protocolAdapter(api, models, baseURL, verbosity, fetch, beginAttempt) {
         onPayload: builtin ? payload => ({ ...payload, thinking: { type: 'disabled' } }) : undefined,
       } : {
         reasoning,
-        reasoningEffort: kimiOff || !catalogModel.reasoning ? undefined : (options.reasoningEffort ?? (reasoning === 'off' ? undefined : reasoning)),
+        reasoningEffort: reasoning === 'off' ? undefined : reasoning,
         onPayload: codex && builtin ? payload => codexPayload(payload, verbosity) : undefined,
       }),
     };
@@ -223,7 +228,7 @@ export function createPixelProvider(config, group, { fetch = globalThis.fetch, b
   const id = PROVIDERS[group];
   // Visibility belongs to the adapter's listModels, never the dispatch catalog.
   const catalog = [...CATALOG, ...normalized.customModels.map(toCatalog)];
-  const models = new Map(catalog.filter(row => row.group === group).map(({ group: _group, ...row }) => [
+  const models = new Map(catalog.filter(row => row.group === group).map(row => withEfforts(row, normalized.modelEfforts)).map(({ group: _group, ...row }) => [
     row.id, Object.freeze({ ...row, provider: id, baseUrl: baseURL, cost: ZERO_COST }),
   ]));
   const apis = group === 'codex' ? [RESPONSES] : [CHAT, MESSAGES];

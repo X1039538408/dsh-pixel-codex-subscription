@@ -2,6 +2,7 @@ import z from '@deepseek-ai/schemastery';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import { CATALOG, DEFAULT_MODELS, validateModels } from './catalog.js';
 import { validateCustom } from './dynamic.js';
+import { validateEfforts } from './efforts.js';
 
 export const HOSTS = Object.freeze(['cn.ai-pixel.online', 'api.ai-pixel.online']);
 export const DEFAULT_BASE = 'https://cn.ai-pixel.online/v1';
@@ -45,6 +46,7 @@ export const Config = z.object({
     vision: z.boolean(), reasoning: z.boolean(),
   })).default([]).volatile(),
   hiddenModels: z.array(z.string()).default([]).volatile(),
+  modelEfforts: z.array(z.object({ id: z.string(), efforts: z.array(z.string()) })).default([]).volatile(),
   modelLimits: z.array(z.object({id:z.string(),contextWindow:z.number(),maxTokens:z.number()})).default([]).volatile(),
   baseURL: z.string(),
   proxyMode: z.union(PROXY_MODES.map(value => z.const(value))).default('system'),
@@ -76,6 +78,13 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
   if (ids.size !== CATALOG.length + custom.length || new Set(hidden).size !== hidden.length || hidden.some(id => !ids.has(id))) {
     throw new Error('Invalid Pixel model identities');
   }
+  const selections = read('modelEfforts', []);
+  if (!Array.isArray(selections) || selections.length > ids.size || new Set(selections.map(r => r.id)).size !== selections.length) throw new Error('Invalid Pixel effort selections');
+  const models = new Map([...CATALOG, ...customModels].map(row => [row.id, row]));
+  const modelEfforts = selections.map(({ id, efforts }) => {
+    if (!models.has(id)) throw new Error('Unknown Pixel model');
+    return Object.freeze({ id, efforts: validateEfforts(models.get(id), efforts) });
+  });
   // Persist only explicit bounds confirmed alongside a saved model; zero means unspecified.
   const bounds = read('modelLimits', []);
   if (!Array.isArray(bounds) || bounds.length > customModels.length || new Set(bounds.map(r=>r.id)).size !== bounds.length) throw new Error('Invalid Pixel limits');
@@ -91,6 +100,7 @@ export function normalizeConfig(input = {}, { loopback = false } = {}) {
     streamIdleTimeoutMinutes,
     recovery: validateRecovery(read('recovery', DEFAULT_RECOVERY)),
     modelLimits: Object.freeze(modelLimits),
+    modelEfforts: Object.freeze(modelEfforts),
     customModels: Object.freeze(customModels), hiddenModels: Object.freeze([...hidden]),
     baseURL: `${url.origin}/v1`, proxyMode, verbosity,
     enabledModels: Object.freeze(validateModels('codex', read('enabledModels', []))),
