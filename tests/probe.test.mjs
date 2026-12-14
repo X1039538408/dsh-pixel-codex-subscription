@@ -6,19 +6,19 @@ import {normalizeConfig} from '../src/config.js';
 import {createRpcHandler} from '../src/index.js';
 import {cacheUsage,createObserver,summarize} from '../src/metrics.js';
 
-function fixture(hook, connect) {
+function fixture(hook, connect, makeWire) {
   const state = {key:'sk-example',calls:[],lookups:[],closed:0,config:normalizeConfig({enabledModels:['gpt-6-luna']})};
   const diagnostics = {logCredential:{read:async()=>`nap_${'a'.repeat(43)}`},fetch: async url=>{
     const request_id=url.searchParams.get('request_id'); state.lookups.push(request_id);
     return Response.json({success:true,data:{items:[{request_id,type:2,group:'room-12'}]}});
   }};
-  const probe = createProbe({keys:{read:async()=>state.key},config:()=>state.config,diagnostics,createWire:()=>({
+  const probe = createProbe({keys:{read:async()=>state.key},config:()=>state.config,diagnostics,createWire:makeWire ?? (()=>({
     connect:connect ?? (async()=>{}),close(){state.closed++;},async generate(t,signal,charge){
       charge(); state.calls.push(t); await hook?.(state,signal,charge);
       return {firstTextMs:t==='ws'?1:2,durationMs:3,connectionReuse:'reused',inputTokens:4,cachedTokens:0,
         requestId:t==='sse'?`req_test_${state.calls.length}`:undefined,raw:'sk-example'};
     }
-  })});
+  }))});
   const start=async()=>probe.start({...await probe.prepare(),confirmed:true}).run;
   async function finish(){await new Promise(resolve=>setImmediate(resolve));return probe.status().run;}
   return {probe,state,start,finish,diagnostics};
@@ -73,6 +73,14 @@ test('handshake-only RPC is single flight, never generates, and leaves the paid 
   assert.equal(result.httpStatus,502);assert.equal(result.reason,'UPGRADE');assert.equal(result.handshake,'failed');
   assert.equal(attempts,1); assert.equal(state.closed,1);assert.equal(state.calls.length,0);assert.equal(probe.status().run,null);
   assert.doesNotMatch(JSON.stringify(result),/sk-example/);
+});
+test('handshake factory failures return only a safe proxy configuration code', async () => {
+  const f = fixture(undefined, undefined, () => { throw Object.assign(Error('private proxy detail'), { code: 'PROXY_NOT_CONFIGURED' }); });
+  const result = await f.probe.handshake();
+  assert.equal(result.handshake, 'failed');
+  assert.equal(result.reason, 'PROXY_NOT_CONFIGURED');
+  assert.doesNotMatch(JSON.stringify(result), /private proxy detail/);
+  assert.equal(f.state.closed, 0);
 });
 test('nonfatal handshake rejection preserves SSE attribution and distinguishes unavailable evidence',async()=>{
   for (const reason of ['confirmed','needs_token','denied','not_found']) {

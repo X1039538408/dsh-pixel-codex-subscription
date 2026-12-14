@@ -166,7 +166,7 @@ test('diagnostics show endpoint, exact matched room and copyable safe summary', 
     }
   });
   assert.deepEqual(calls, [request({ action: 'status' })]);
-  assert.match(text(), /https:\/\/cn\.ai-pixel\.online\/v1 · 直连/);
+  assert.match(text(), /https:\/\/cn\.ai-pixel\.online\/v1 · 强制直连/);
   assert.equal(button(root, '查询命中房间').props.disabled, true);
   await act(async () => { await button(root, '诊断连接').props.onClick(); });
   assert.match(text(), /连接被重置/);
@@ -177,6 +177,15 @@ test('diagnostics show endpoint, exact matched room and copyable safe summary', 
   assert.match(text(), /命中房间：room-1326/);
   assert.match(root.findByType('textarea').props.value, /连接被重置[\s\S]*pixel-request-fixture[\s\S]*room-1326/);
 });
+test('proxy mode summaries distinguish system, direct and strict environment', async t => {
+  for (const [proxyMode, label] of [['system', '跟随系统代理'], ['direct', '强制直连'], ['environment', '环境代理（严格）']]) {
+    const { text } = await mount(t, action => action.action === 'status'
+      ? { ok: true, status: { ...status().status, endpoint: { baseURL: 'https://cn.ai-pixel.online/v1', proxyMode } } }
+      : assert.fail(action.action));
+    assert.ok(text().includes(`https://cn.ai-pixel.online/v1 · ${label}`), proxyMode);
+  }
+});
+
 const button = (root, label) => root.findByType('section').findAllByType('button').find((node) => node.children.includes(label));
 const submit = (root) => root.findByType('form').props.onSubmit({ preventDefault() {} });
 

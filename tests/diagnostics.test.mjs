@@ -39,6 +39,7 @@ test('same SDK transport failure now preserves DNS vs socket code without adding
     assert.match(result.errorMessage, new RegExp(code));
     assert.doesNotMatch(JSON.stringify({ result, trace }), /sensitive text|sk-test/);
   }
+  assert.equal(transportCode({ code: 'PROXY_NOT_CONFIGURED', message: key }), 'PROXY_NOT_CONFIGURED');
   assert.equal(transportCode({ code: 'arbitrary-secret', message: key }), 'TRANSPORT');
   assert.equal(transportCode(null, AbortSignal.abort(new DOMException('', 'TimeoutError'))), 'TIMEOUT');
 });

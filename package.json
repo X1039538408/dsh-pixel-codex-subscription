@@ -1,6 +1,6 @@
 {
   "name": "dsh-pixel-codex-subscription",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Pixel for DSH · 三协议模型服务、模型分组与快捷钱包",
   "type": "module",
   "main": "./src/index.js",

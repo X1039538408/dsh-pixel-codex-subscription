@@ -2,6 +2,10 @@
 
 适用 **DeepSeek Harness 0.2.2-rc.5 和 0.3.0-rc.1**。提供 Responses、Chat Completions 和 Messages 三种协议、模型管理、连接诊断及账单匹配。新增本地用量快照，打开钱包无需等待远端账单。
 
+## 1.0.6：遵循环境代理
+
+新默认代理模式为 `system`：有适用的 `HTTP_PROXY` / `HTTPS_PROXY` 时使用环境代理，没有时直连，并遵循 `NO_PROXY`。`direct` 仍强制直连；`environment` 要求适用代理配置，缺失时明确报错，代理失败不回退直连。线路恢复沿用当前代理模式，不按国内/国际入口切换代理策略。旧配置中显式保存的 `direct` 保持原行为；要跟随系统代理需将 `proxyMode` 改为 `system`。
+
 ## 1.0.5：先验证密钥，再添加授权模型
 
 新安装没有默认或启用模型。未配置 Pixel Key 时，设置页不列模型，也不会用空密钥请求模型目录、余额、连接诊断或发起生成。输入 Key 后，插件先对 Pixel 模型目录进行只读验证；失败不覆盖原密钥。成功后只展示该 Key 返回的兼容候选，需手动添加，不会批量启用。模型出现在目录中并不代表已验证生成能力。
@@ -32,7 +36,7 @@
 
 仅在 DSH 0.2.2-rc.5 上，如需回退，先恢复 [主包 0.8.2](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v0.8.2)，刷新，再按原状启用 [分组与钱包 0.3.2](https://github.com/X1039538408/dsh-pixel-model-grouping/releases/tag/v0.3.2)。
 
-1. 新用户仅下载 [Pixel 1.0.5](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v1.0.5) 的 `.tgz`，进入「设置 → 插件 → 添加插件」，安装后刷新。需要联网下载依赖。ZIP 是插件文件备份。
+1. 新用户仅下载 [Pixel 1.0.6](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v1.0.6) 的 `.tgz`，进入「设置 → 插件 → 添加插件」，安装后刷新。需要联网下载依赖。ZIP 是插件文件备份。
 2. 在「设置 → Pixel 配置」输入 Pixel API Key。插件先读取模型目录验证密钥，成功后再保存并展示服务端返回的候选；需手动添加模型。失败时原有密钥保持不变。如要查询房间和账单，另配置同一账号的只读日志令牌（`usage:read`）。不要把凭据提交到仓库或 Issue。
 3. 选用 `pixel-codex-subscription` 或 `pixel-api`，点击余额。原生 `pixel-codex` 不显示此钱包。在「Pixel 配置 → 界面增强」独立开关模型分组和快捷钱包，偏好仅保存在当前浏览器。DSH 官方选择器始终保留；关闭分组或分组脚本未加载时，直接使用官方菜单和 `/model`。钱包与分组独立加载。没有准确匹配的账单时不估算费用。
 
@@ -60,12 +64,12 @@ https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/
 
 ## 安装与配置
 
-1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-1.0.5.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
+1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-1.0.6.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
 2. 在「设置 → Pixel 配置」查看 Key 状态。插件优先从 DSH 凭据服务读取 `PIXEL_CODEX_SUBSCRIPTION_API_KEY`，未配置再读现有 Pixel 路由使用的 `PIXEL_API_KEY`。保存新 Key 只写入插件独立槽，不会覆盖旧路由的 Key。
 3. 在「模型管理」点「获取最新模型」，筛选「待添加」。只读获取当前 Key 的目录，不会发起模型生成，也不会自动启用。明确仅支持其他协议的模型、Gemini 和 Antigravity 不提供添加。单击「添加」确认协议、上下文与输出上限，缺失时按服务商文档补充；仅确认支持时才勾选图片或推理。批量添加跳过资料不完整的候选。目录可见不保证模型支持工具或实际生成。已开启推理的自定义 GPT-6 系列 Responses 模型（Astra、Sol、Luna、Terra）保留原档位并提供 xhigh、max，不必重加。扩展档位来自同族参考，不保证上游支持；如遇拒绝，请手动选回 high。
 4. 可按名称、ID、协议和状态筛选，选择多项后批量隐藏或恢复。隐藏不删除定义，原生 Pixel 条目不受影响。新增模型可编辑名称、长度与能力，ID 和协议固定。模型选择与定义保存到当前 DSH 配置，目录仅临时保存；切换 Key、刷新其他窗口或超过一小时后添加前需重新获取。查询钱包余额需要令牌允许查询用户额度；无权限或无数据不会显示为 0。
 
-默认使用 `https://cn.ai-pixel.online/v1` 直连。可在本插件配置中设置 `proxyMode: environment`，此时默认使用 `https://api.ai-pixel.online/v1` 和 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`。也可显式设置 `baseURL` 为这两个官方域名之一。未修改进程级代理或其他供应商。见 [Pixel 接入文档](https://docs.api.ai-pixel.online/docs/guide/consumer/clients) 和 [模型列表文档](https://docs.api.ai-pixel.online/docs/api/models)。
+默认使用 `https://cn.ai-pixel.online/v1`，代理模式为 `system`（跟随系统代理）：有适用的 `HTTP_PROXY` / `HTTPS_PROXY` 时通过代理连接，没有时直连；`NO_PROXY` 按 Undici 规则生效。也可设置 `proxyMode: direct` 强制直连，或设置 `proxyMode: environment` 严格使用环境代理（默认入口为 `https://api.ai-pixel.online/v1`）；严格模式缺少适用代理时会报错，代理连接失败不会回退直连，目标被 `NO_PROXY` 排除时仍按其规则直连。旧配置中显式保存的 `direct` 会继续强制直连，不会自动改成新默认；要跟随系统代理，请手动把 `proxyMode` 改为 `system`。切换故障恢复线路不会改变代理模式。也可显式设置 `baseURL` 为这两个官方域名之一。本插件不修改进程级代理或其他供应商设置。见 [Pixel 接入文档](https://docs.api.ai-pixel.online/docs/guide/consumer/clients) 和 [模型列表文档](https://docs.api.ai-pixel.online/docs/api/models)。
 
 Codex 使用每会话独立的稳定缓存键，不共享消息历史。两种 API 协议不发 Codex 缓存键，固定协议和路径，恢复时只允许更换 Pixel 官方入口，不跨协议。Gemini、Antigravity、自动切房间、真实上游房间缓存命中率不属于本插件的保证范围。
 
@@ -89,7 +93,7 @@ Codex 使用每会话独立的稳定缓存键，不共享消息历史。两种 A
 - **均衡**：增加 502/503/504，以及带有效 `Retry-After` 的 429（只在原线路等待）。遵守服务端更长等待时间，提示无效或超过 60 秒就停止。
 - **激进**：额外允许首个模型输出前的 DSH 流式空闲超时重试。每次尝试重新计时。**均衡和激进可能重复计费**：没收到输出不代表上游没有生成。已出现文本、推理或工具事件后均不重放；鉴权、余额、参数错误和用户取消不重试。
 
-切线在国内直连和国际环境代理入口间进行，不更改保存的主线路。若网络必须使用代理，请关闭自动切线。两组模型共享线路健康状态；默认每条线路连续故障 3 次冷却 5 分钟，成功清零。冷却期间优先使用另一条可用线路，两条都冷却时新请求仍可尝试主线。到期随业务请求恢复，不发送探测。换密钥、修改策略或重载插件会清空健康状态。最近请求按每次尝试分别记录，线路不是账号或房间。
+切线在国内和国际入口间进行，沿用当前代理模式，不更改保存的主线路。`system` 会在两条线路都遵循系统代理，`direct` 两条线路都直连，`environment` 两条线路都要求环境代理；不会因切线而改变代理策略。两组模型共享线路健康状态；默认每条线路连续故障 3 次冷却 5 分钟，成功清零。冷却期间优先使用另一条可用线路，两条都冷却时新请求仍可尝试主线。到期随业务请求恢复，不发送探测。换密钥、修改策略或重载插件会清空健康状态。最近请求按每次尝试分别记录，线路不是账号或房间。
 
 ## 连接诊断与命中房间
 

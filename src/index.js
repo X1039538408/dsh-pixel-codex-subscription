@@ -311,7 +311,7 @@ export function apply(ctx, input) {
   let backup;
   const recovery = createRecovery({ baseURL: initial.baseURL, policy: () => config.recovery,
     alternate(url, init) {
-      backup ??= createTransport(initial.baseURL === 'https://cn.ai-pixel.online/v1' ? 'environment' : 'direct');
+      backup ??= createTransport(initial.proxyMode);
       return backup.fetch(url, init);
     },
   });
