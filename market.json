@@ -22,6 +22,15 @@
       },
       "versions": [
         {
+          "version": "1.0.7",
+          "publishTimestamp": 1797239580,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/X1039538408/dsh-pixel-codex-subscription.git",
+            "commit": "d4fa4d5bb37e78b4d13ab5ea901b828115693c31"
+          }
+        },
+        {
           "version": "1.0.6",
           "publishTimestamp": 1797221400,
           "source": {
