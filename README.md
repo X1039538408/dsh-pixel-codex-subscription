@@ -136,3 +136,7 @@ npm pack --ignore-scripts
 ```
 
 测试使用本地 HTTP 夹具和合成 Key，不生成付费请求；安装包不包含用户凭据或配置。
+
+## 维护者发布
+
+版本、标签、Release、两个市场索引及用户端更新验收的统一规则见 [RELEASING.md](./RELEASING.md)。
