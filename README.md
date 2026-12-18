@@ -1,6 +1,10 @@
 # <img src="./icon.svg" width="44" height="44" alt="" align="absmiddle"> Pixel for DSH · 模型服务、分组与钱包
 
-适用 **DeepSeek Harness 0.2.2-rc.5、0.3.0-rc.1 和 0.3.0-rc.2**。提供 Responses、Chat Completions 和 Messages 三种协议、模型管理、连接诊断及账单匹配。新增本地用量快照，打开钱包无需等待远端账单。
+适用 **DeepSeek Harness 0.2.2-rc.5、0.3.0-rc.1 至 0.3.0-rc.4**。提供 Responses、Chat Completions 和 Messages 三种协议、模型管理、连接诊断及账单匹配。新增本地用量快照，打开钱包无需等待远端账单。
+
+## 1.0.9：支持 DSH 0.3.0-rc.3 和 rc.4
+
+新增 DSH 0.3.0-rc.3 和 0.3.0-rc.4 支持，保留旧版兼容性。无需迁移模型、凭据或代理配置。建议通过[聚合市场](https://github.com/X1039538408/dsh-plugins)的「发现」页安装，便于后续更新。
 
 ## 1.0.8：修正 Codex 模型推理强度处理
 
@@ -44,7 +48,7 @@
 
 仅在 DSH 0.2.2-rc.5 上，如需回退，先恢复 [主包 0.8.2](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v0.8.2)，刷新，再按原状启用 [分组与钱包 0.3.2](https://github.com/X1039538408/dsh-pixel-model-grouping/releases/tag/v0.3.2)。
 
-1. 新用户仅下载 [Pixel 1.0.8](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v1.0.8) 的 `.tgz`，进入「设置 → 插件 → 添加插件」，安装后刷新。需要联网下载依赖。ZIP 是插件文件备份。
+1. 手动安装时下载 [Pixel 1.0.9](https://github.com/X1039538408/dsh-pixel-codex-subscription/releases/tag/v1.0.9) 的 `.tgz`，进入「设置 → 插件 → 添加插件」，安装后刷新。需要联网下载依赖。ZIP 是插件文件备份。
 2. 在「设置 → Pixel 配置」输入 Pixel API Key。插件先读取模型目录验证密钥，成功后再保存并展示服务端返回的候选；需手动添加模型。失败时原有密钥保持不变。如要查询房间和账单，另配置同一账号的只读日志令牌（`usage:read`）。不要把凭据提交到仓库或 Issue。
 3. 选用 `pixel-codex-subscription` 或 `pixel-api`，点击余额。原生 `pixel-codex` 不显示此钱包。在「Pixel 配置 → 界面增强」独立开关模型分组和快捷钱包，偏好仅保存在当前浏览器。DSH 官方选择器始终保留；关闭分组或分组脚本未加载时，直接使用官方菜单和 `/model`。钱包与分组独立加载。没有准确匹配的账单时不估算费用。
 
@@ -62,7 +66,7 @@
 https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/market.json
 ```
 
-适用于 DeepSeek Harness 0.2.2-rc.5、0.3.0-rc.1 和 0.3.0-rc.2。插件与 DSH 原有供应商并行运行，不修改 `pixel-codex`、woyao、默认模型或历史会话。
+适用于 DeepSeek Harness 0.2.2-rc.5、0.3.0-rc.1 至 0.3.0-rc.4。插件与 DSH 原有供应商并行运行，不修改 `pixel-codex`、woyao、默认模型或历史会话。
 
 | 模型入口 | 协议 | 模型 |
 | --- | --- | --- |
@@ -72,7 +76,7 @@ https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/
 
 ## 安装与配置
 
-1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-1.0.8.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
+1. 在 DSH 的插件管理器里从本地安装 `dsh-pixel-codex-subscription-1.0.9.tgz`。需要下载精确版本的依赖，不是离线依赖包。若插件管理器提示刷新，使用现有 DSH 窗口刷新，不需要启动另一个服务。
 2. 在「设置 → Pixel 配置」查看 Key 状态。插件优先从 DSH 凭据服务读取 `PIXEL_CODEX_SUBSCRIPTION_API_KEY`，未配置再读现有 Pixel 路由使用的 `PIXEL_API_KEY`。保存新 Key 只写入插件独立槽，不会覆盖旧路由的 Key。
 3. 在「模型管理」点「获取最新模型」，筛选「待添加」。只读获取当前 Key 的目录，不会发起模型生成，也不会自动启用。明确仅支持其他协议的模型、Gemini 和 Antigravity 不提供添加。单击「添加」确认协议、上下文与输出上限，缺失时按服务商文档补充；仅确认支持时才勾选图片或推理。批量添加跳过资料不完整的候选。目录可见不保证模型支持工具或实际生成。已开启推理的自定义 GPT-6 系列 Responses 模型（Astra、Sol、Luna、Terra）保留原档位并提供 xhigh、max，不必重加。扩展档位来自同族参考，不保证上游支持；如遇拒绝，请手动选回 high。
 4. 可按名称、ID、协议和状态筛选，选择多项后批量隐藏或恢复。隐藏不删除定义，原生 Pixel 条目不受影响。新增模型可编辑名称、长度与能力，ID 和协议固定。模型选择与定义保存到当前 DSH 配置，目录仅临时保存；切换 Key、刷新其他窗口或超过一小时后添加前需重新获取。查询钱包余额需要令牌允许查询用户额度；无权限或无数据不会显示为 0。

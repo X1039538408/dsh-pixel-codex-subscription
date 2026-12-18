@@ -28,10 +28,10 @@ jobs:
           node --check wallet/client.js
           test -s selector/LICENSE
           npm test
-          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-llm@0.3.0-rc.1 @deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.1 @deepseek-ai/dsh-credentials@0.3.0-rc.1
-          npm test
-          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh-llm@0.3.0-rc.2 @deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.2 @deepseek-ai/dsh-credentials@0.3.0-rc.2
-          npm test
+          for v in 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.3 0.3.0-rc.4; do
+            npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "@deepseek-ai/dsh-llm@$v" "@deepseek-ai/dsh-llm-pi-ai@$v" "@deepseek-ai/dsh-credentials@$v"
+            npm test
+          done
           mkdir dist
           asset=$(npm pack --silent --ignore-scripts --pack-destination dist)
           mkdir bundle
@@ -55,7 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          printf '适用 DSH 0.2.2-rc.5、0.3.0-rc.1 和 0.3.0-rc.2。新装只需本页 TGZ，需联网获取依赖。旧版双包用户请先停用旧分组与钱包、刷新，再原位更新主包并刷新。不要卸载主包。\n\n' > notes.md
+          printf '适用 DSH 0.2.2-rc.5、0.3.0-rc.1 至 0.3.0-rc.4。推荐通过聚合市场安装；也可手动安装本页 TGZ，需联网获取依赖。旧版双包用户请先停用旧分组与钱包、刷新，再原位更新主包并刷新。不要卸载主包。\n\n' > notes.md
           printf '固定版本：`github:%s#%s`\n\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
-          printf 'Pixel 插件索引：`https://raw.githubusercontent.com/X1039538408/dsh-pixel-codex-subscription/main/market.json`\n\n[中文更新日志](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
+          printf '聚合市场：`https://raw.githubusercontent.com/X1039538408/dsh-plugins/main/market.json`\n\n[中文更新日志](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "${GITHUB_REPOSITORY#*/} $GITHUB_REF_NAME" --notes-file notes.md *.zip *.tgz *.sha256 SHA256SUMS.txt
