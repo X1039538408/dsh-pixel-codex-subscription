@@ -28,7 +28,7 @@ function fixture(modern, change = () => {}) {
   if (raw) {
     runInNewContext(readFileSync(raw, 'utf8'), { window });
     const host = { effect: fn => fn(), plugin() {}, inject: (_, fn) => fn(host), locale: { register() {}, bind() {} },
-      get: () => ({ register: c => { ui = c.ui; } }),
+      commandUi: { register: c => { ui = c.ui; } }, get: () => host.commandUi,
       slots: { inject: (_, fn) => fn(), register: (config, component) => { entry = { ...config, component }; } } };
     plugin.apply(host);
     modern = !!ui.searchLabels && !ui.searchMode;
@@ -48,7 +48,7 @@ function fixture(modern, change = () => {}) {
   runInNewContext(source, { window });
   plugin.apply({ effect: fn => { dispose = fn(); }, locale: { register() {}, bind: () => key => key },
     slots: { entriesOfSlot: () => [entry], subscribe: () => () => {} },
-    get: () => ({ live: { contributions: new Map([['model', { ui }]]) } }) });
+    commandUi: { contributions: new Map([['model', { ui }]]) } });
   return { entry, ui, original, options, dispose, requires, modern };
 }
 
@@ -58,13 +58,20 @@ for (const modern of raw ? [null] : [true, false]) {
     assert.notEqual(f.entry.component, f.original);
     assert.deepEqual(f.requires.filter(id => id.includes('ui-primitives')), ['@deepseek-ai/dsh-client-ui-primitives' + (f.modern ? '/client' : '')]);
     const groups = ['pixel-api', 'pixel-codex'].map(id => ({ id, name: id, models: [{ id: 'shared', name: 'Shared' }] }));
-    const menu = f.entry.component({ t: key => key, available: true, renderSlot: (_, __, opts) => opts?.fallback,
+    const teamSlots = [];
+    const menu = f.entry.component({ t: key => key, available: true,
+      useProjection: (key, project) => { assert.equal(key, 'agentTeam'); return project({ enabled: true }); },
+      renderSlot: (key, props, opts) => {
+        if (key === slot + '.teamIcon') teamSlots.push(props.size);
+        return opts?.fallback;
+      },
       useMobile: () => false, useDocumentPortal: () => 'Portal', directory: { getSnapshot: () => ({
         groups, status: 'ready', failures: [], current: { provider: 'pixel-api', model: 'shared' },
       }) } });
     const view = new menu.type(menu.props).render();
     assert.equal(view.type.toString().includes('useDocumentPortal'), f.modern);
     assert.match(JSON.stringify(view.type(view.props)), /pixel.source.api: /);
+    assert.deepEqual(teamSlots, f.entry.children[slot + '.teamIcon'] ? [16, 14] : []);
     f.dispose();
     assert.equal(f.ui.options, f.options);
   });

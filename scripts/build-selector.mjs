@@ -21,7 +21,7 @@ function upstream(raw) {
   runInNewContext(raw, { window });
   const ctx = {
     effect: fn => fn(), plugin() {}, inject: (_, fn) => fn(ctx), locale: { register() {}, bind() {} },
-    get: () => ({ register: c => { command = c; } }),
+    commandUi: { register: c => { command = c; } }, get: () => ctx.commandUi,
     slots: { inject: (_, fn) => fn(), register: (config, component) => { entry = { ...config, component }; } },
   };
   plugin.apply(ctx);
@@ -33,6 +33,7 @@ const npm = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_mo
 const run = (cmd, args) => execFileSync(cmd, args, { cwd, timeout: 60_000, encoding: 'utf8' });
 const selector = '@deepseek-ai/dsh-client-ui-model-selection@0.2.2-rc.5';
 const modernSelector = '@deepseek-ai/dsh-client-ui-model-selection@0.3.0-rc.1';
+const teamSelector = '@deepseek-ai/dsh-client-ui-model-selection@0.4.0-rc.1';
 function renderer(spec, sha, modern) {
   const [pkg] = JSON.parse(run(process.execPath, [npm, 'pack', spec, '--ignore-scripts', '--json']));
   const archive = join(cwd, pkg.filename);
@@ -54,7 +55,7 @@ function renderer(spec, sha, modern) {
     if (i < 0 || j < 0) throw new Error(`Missing block: ${start}`);
     once(source.slice(i, j), replacement);
   };
-  const raw = join(cwd, modern ? 'modern.js' : 'legacy.js');
+  const raw = join(cwd, pkg.filename + '.js');
   copyFileSync(join(cwd, 'package/lib/client.js'), raw);
   const text = readFileSync(raw, 'utf8');
   const signatures = upstream(text);
@@ -65,8 +66,16 @@ function renderer(spec, sha, modern) {
       css = spec.meta().stylesheets['src/client/ModelSelect.module.css'].text();
     } } } });
     if (!css?.includes('._7KE1Ra_menu{')) throw Error('Missing modern menu styles');
+    // 0.4 moved the sort/localization helpers inside the removed service block.
+    let helpers = '';
+    if (spec === teamSelector) {
+      const start = source.indexOf('    function priority(id) {');
+      const end = source.indexOf('    var ModelDirectoryResolver =', start);
+      if (start < 0 || end <= start) throw Error('Missing picker helpers');
+      helpers = source.slice(start, end);
+    }
     block('    let _deepseek_ai_dsh_client_store =', '    function r(e) {',
-      `    const css = ${JSON.stringify(css)};\n`);
+      `    const css = ${JSON.stringify(css)};\n${helpers}`);
   } else {
     block('    let _deepseek_ai_cordis =', '    let react_jsx_runtime =', '');
     block('    const SIMPLE_ESCAPES =', '    function r(e) {', '');
@@ -132,9 +141,10 @@ ${search}
 try {
   const legacy = renderer(selector, 'a8c818554c837762eef9e39bca1195c106b3e6a89814d3a25b9b62491d1d07dd', false);
   const modern = renderer(modernSelector, 'e153c59c323f08996d41cafdb3b75b5a71ebb137951a622fc3173993199ab0be', true);
-  if (legacy.license !== modern.license) throw Error('Review upstream licenses');
+  const team = renderer(teamSelector, '7655265022956df83ead0bc05c9c11685de24af24740bb473d32200aaf94f0db', true);
+  if (legacy.license !== modern.license || legacy.license !== team.license) throw Error('Review upstream licenses');
   const bridge = readFileSync(new URL('../selector/bridge.js', import.meta.url), 'utf8');
-  const source = `/* Derived from ${selector} and ${modernSelector}; see LICENSE. */
+  const source = `/* Derived from ${selector}, ${modernSelector} and ${teamSelector}; see LICENSE. */
 window.__ModuleLoader__.load({
   id: \`dsh-pixel-v1-selector\`,
   factory: (require) => {
@@ -147,6 +157,10 @@ ${legacy.body}      return { GroupedModelSelect, css };
     function modernRenderer() {
 ${modern.body}      return { GroupedModelSelect, css };
     }
+    function teamRenderer() {
+${team.body}      return { GroupedModelSelect, css };
+    }
+    const teamSignatures = ${JSON.stringify(team.signatures)};
     const signatures = ${JSON.stringify(legacy.signatures)};
     const modernSignatures = ${JSON.stringify(modern.signatures)};
     ${fingerprint.toString()}
@@ -158,7 +172,7 @@ ${bridge}
   mkdirSync('selector', { recursive: true });
   writeFileSync('selector/client.js', source);
   writeFileSync('selector/LICENSE', legacy.license);
-  for (const { raw } of [legacy, modern]) {
+  for (const { raw } of [legacy, modern, team]) {
     execFileSync(process.execPath, ['--test', 'tests/selector-switch.test.mjs', 'tests/selector101.test.mjs'], {
       stdio: 'inherit', env: { ...process.env, PIXEL_OFFICIAL_SELECTOR: raw },
     });

@@ -35,7 +35,7 @@ function fixture({ late = false, unknown = false, frozen = false } = {}) {
     const host = {
       effect: fn => fn(), plugin() {}, inject: (_, fn) => fn(host), locale,
       sessions: { subagentAddress() {} }, modelDirectories: { directoryFor: () => ({ load: async () => catalog }) },
-      get: () => ({ register: c => { command = c; } }),
+      commandUi: { register: c => { command = c; } }, get: () => host.commandUi,
       slots: { inject: (_, fn) => fn(), register: (config, component) => { entry = { ...config, component }; } },
     };
     plugin.apply(host);

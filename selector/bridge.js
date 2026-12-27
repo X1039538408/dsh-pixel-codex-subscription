@@ -84,7 +84,8 @@
           if (stopped) return;
           try {
             const entries = slots.entriesOfSlot(slot);
-            const ui = ctx.get('commandUi')?.live?.contributions?.get('model')?.ui;
+            const commandUi = ctx.commandUi ?? ctx.get('commandUi');
+            const ui = (commandUi?.contributions ?? commandUi?.live?.contributions)?.get('model')?.ui;
             if (current && entries.includes(current.entry) && current.ui === ui &&
                 current.entry.component === current.menu && ui.options === current.options) return;
             current?.dispose();
@@ -92,17 +93,19 @@
             if (ui?.kind !== 'popupSelect' || typeof ui.onSelect !== 'function' || typeof ui.options !== 'function') return;
             const modern = ui.searchMode === undefined && typeof ui.searchLabels === 'function';
             if (!modern && ui.searchMode !== 'fuzzy-label') return;
-            const [componentId, optionsId] = modern ? modernSignatures : signatures;
+            const team = modern && entries.some(e => e.locale === 'model' &&
+              e.children?.[slot + '.teamIcon']?.kind === 'single' && typeof e.component === 'function' &&
+              fingerprint(e.component) === teamSignatures[0]);
+            const [componentId, optionsId] = team ? teamSignatures : modern ? modernSignatures : signatures;
             if (fingerprint(ui.options) !== optionsId) return;
             const entry = entries.find(e => e.locale === 'model' && typeof e.inject === 'function' &&
               e.children?.[slot + '.label']?.kind === 'single' && e.children?.[slot + '.options']?.kind === 'list' &&
               (!modern || e.children?.[slot + '.pane']?.kind === 'keyed') &&
               typeof e.component === 'function' && fingerprint(e.component) === componentId);
             if (!entry) return;
-            const { GroupedModelSelect, css } = modern ? modernRenderer() : legacyRenderer();
+            const { GroupedModelSelect, css } = team ? teamRenderer() : modern ? modernRenderer() : legacyRenderer();
             const original = entry.component, getOptions = ui.options;
             let active = true, unannounce, unregister, stopWatching, style;
-            const commandUi = ctx.get('commandUi');
             const dismiss = () => {
               try { commandUi.dismiss?.('model'); } catch { /* The command service may already be disposed. */ }
             };
