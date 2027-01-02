@@ -34,6 +34,17 @@ const run = (cmd, args) => execFileSync(cmd, args, { cwd, timeout: 60_000, encod
 const selector = '@deepseek-ai/dsh-client-ui-model-selection@0.2.2-rc.5';
 const modernSelector = '@deepseek-ai/dsh-client-ui-model-selection@0.3.0-rc.1';
 const teamSelector = '@deepseek-ai/dsh-client-ui-model-selection@0.4.0-rc.1';
+const teamSelectorRc2 = '@deepseek-ai/dsh-client-ui-model-selection@0.4.0-rc.2';
+function rawClient(spec, sha) {
+  const [pkg] = JSON.parse(run(process.execPath, [npm, 'pack', spec, '--ignore-scripts', '--json']));
+  const archive = join(cwd, pkg.filename);
+  const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
+  if (digest !== sha) {
+    throw new Error('Unrecognized upstream model selector');
+  }
+  run('tar', ['-xf', archive, 'package/lib/client.js']);
+  return join(cwd, 'package/lib/client.js');
+}
 function renderer(spec, sha, modern) {
   const [pkg] = JSON.parse(run(process.execPath, [npm, 'pack', spec, '--ignore-scripts', '--json']));
   const archive = join(cwd, pkg.filename);
@@ -143,6 +154,10 @@ try {
   const modern = renderer(modernSelector, 'e153c59c323f08996d41cafdb3b75b5a71ebb137951a622fc3173993199ab0be', true);
   const team = renderer(teamSelector, '7655265022956df83ead0bc05c9c11685de24af24740bb473d32200aaf94f0db', true);
   if (legacy.license !== modern.license || legacy.license !== team.license) throw Error('Review upstream licenses');
+  const rc2Raw = rawClient(teamSelectorRc2, 'a6aaca871698d10dcf7dd528ca9f99fbc64eb7f757decf59ec028243554bcd7c');
+  if (readFileSync(rc2Raw, 'utf8') !== readFileSync(team.raw, 'utf8')) {
+    throw Error('0.4.0-rc.2 selector differs from team renderer; build a dedicated renderer');
+  }
   const bridge = readFileSync(new URL('../selector/bridge.js', import.meta.url), 'utf8');
   const source = `/* Derived from ${selector}, ${modernSelector} and ${teamSelector}; see LICENSE. */
 window.__ModuleLoader__.load({
@@ -172,7 +187,7 @@ ${bridge}
   mkdirSync('selector', { recursive: true });
   writeFileSync('selector/client.js', source);
   writeFileSync('selector/LICENSE', legacy.license);
-  for (const { raw } of [legacy, modern, team]) {
+  for (const raw of [legacy.raw, modern.raw, team.raw, rc2Raw]) {
     execFileSync(process.execPath, ['--test', 'tests/selector-switch.test.mjs', 'tests/selector101.test.mjs'], {
       stdio: 'inherit', env: { ...process.env, PIXEL_OFFICIAL_SELECTOR: raw },
     });
